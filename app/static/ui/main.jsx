@@ -4,7 +4,7 @@ import { invoke, view, router } from '@forge/bridge';
 import { DEFAULT_RULES, STATUSES } from '../../src/reconcile.js';
 import { mappingSuggestions, suggestOptions, compactResult, PASSES } from '../../src/multi.js';
 import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionText, issueResultText, manualHint, OPTIONS_RECHECK, planStart, restoreSession, sessionRecord } from '../../src/defaults.js';
-import { categoryLabels, resultSummaryText, sourceRowText } from '../../src/describe.js';
+import { categoryLabels, plural, resultSummaryText, sourceRowText } from '../../src/describe.js';
 import './style.css';
 import { latestPreview } from './preview-state.js';
 import { version } from '../../package.json';
@@ -48,7 +48,13 @@ function App() {
   const [originalLayout, setOriginalLayout] = useState(false), [statementView, setStatementView] = useState(false), [advancedOpen, setAdvancedOpen] = useState(false);
   const [mappingAdvice, setMappingAdvice] = useState([]), [mappingConfirmed, setMappingConfirmed] = useState(false);
   const [detectedOptions, setDetectedOptions] = useState(null);
-  const [issueTypes, setIssueTypes] = useState([]);
+  const [issueTypes, setIssueTypes] = useState([]), [issueTypesMessage, setIssueTypesMessage] = useState('');
+  const selectedType = issueTypes.find(type => String(type.id) === issueType);
+  const isSubtask = Boolean(selectedType?.subtask);
+  const openIssue = (event, key) => {
+    event.preventDefault();
+    Promise.resolve(router.open(`/browse/${encodeURIComponent(key)}`)).catch(e => setError(e.message));
+  };
   const [runNote, setRunNote] = useState(''), [audit, setAudit] = useState(null), [report, setReport] = useState(null);
   const working = useRef(false), sessionKey = useRef(null);
   const [restored, setRestored] = useState(''), [attachmentsChanged, setAttachmentsChanged] = useState(false), [identifying, setIdentifying] = useState(true), [createResult, setCreateResult] = useState('');
@@ -102,14 +108,26 @@ function App() {
       }
     } else setRestored(plan.mode === 'manual' ? 'manual' : '');
   }
+  async function loadIssueTypes(target) {
+    setIssueTypes([]); setIssueType(''); setIssueTypesMessage(''); setConfirm(false); setParent('');
+    if (!target) return;
+    try {
+      const types = await invoke('issueTypes', { project: target }), preset = defaultIssueType(types);
+      setIssueTypes(types); setIssueType(preset);
+      if (!preset) setIssueTypesMessage('This project has no issue type named Task. Choose an issue type from the list.');
+    } catch (error) {
+      setIssueTypesMessage(`Could not load issue types. Retry or enter a known issue type ID. ${error.message}`);
+    }
+  }
   useEffect(() => { action(async () => {
     try {
       await view.theme.enable(); const data = await invoke('bootstrap'); setBoot(data);
-      setProject(data.scope.namespace.startsWith('project:') ? data.scope.namespace.slice(8) : '');
+      const target = data.scope.kind === 'jira' ? data.scope.namespace.slice('project:'.length) : '';
+      setProject(target);
       sessionKey.current = `reconcile-session:${data.scope.kind}:${data.scope.id}`; snapshot.current = attachmentSnapshot(data.attachments);
       let previous;
       try { previous = JSON.parse(sessionStorage.getItem(sessionKey.current)); } catch {}
-      await startFrom(planStart(data.attachments, previous), previous);
+      await Promise.all([startFrom(planStart(data.attachments, previous), previous), loadIssueTypes(target)]);
       setSessionReady(true);
     } finally { setIdentifying(false); }
   }); }, []);
@@ -128,7 +146,9 @@ function App() {
     setOriginalLayout(false); setStatementView(false); setHideReviewed(false); setReviewNote(''); setAdvancedOpen(false);
     try { sessionStorage.removeItem(sessionKey.current); } catch {}
     const data = await invoke('bootstrap'); setBoot(data); snapshot.current = attachmentSnapshot(data.attachments);
-    await startFrom(planStart(data.attachments, null), null);
+    const target = data.scope.kind === 'jira' ? data.scope.namespace.slice('project:'.length) : '';
+    setProject(target);
+    await Promise.all([startFrom(planStart(data.attachments, null), null), loadIssueTypes(target)]);
   }); }
   function changeSource(i, value) { setSources(s => s.map((v, j) => i === j ? value : v)); setFiles(f => f.map((v, j) => i === j ? null : v)); setConfig(null); setMappingConfirmed(false); invalidate(); }
   function changeConfig(next) { setConfig(next); setMappingConfirmed(false); setDetectedOptions(null); invalidate(); }
@@ -233,7 +253,36 @@ function App() {
       </tr>)}</tbody></table></div>{!filtered.length && <p className="empty">No rows match these filters.</p>}
       <div className="pagination"><span>Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / 25))}</span><button disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><button disabled={(page + 1) * 25 >= filtered.length} onClick={() => setPage(page + 1)}>Next</button></div></div>
       {reviewId && <div className="card confirmation" role="region" aria-label="Review exception"><h3>Review {exceptionText(result.results.find(r => r.id === reviewId))}</h3><label>Review status<select aria-label="Review status" value={reviewStatus} onChange={e => setReviewStatus(e.target.value)}><option>Explained</option><option>Ignored</option></select></label><label>Review note<textarea maxLength={500} value={reviewNote} onChange={e => setReviewNote(e.target.value)}/></label><button disabled={busy} onClick={() => action(async () => { const review = await invoke('reviewException', { runId: result.id, id: reviewId, status: reviewStatus, note: reviewNote }); setResult(r => ({ ...r, results: r.results.map(row => row.id === reviewId ? { ...row, review } : row) })); setReviewId(''); setNotice('Review remembered for this template and unchanged exception evidence.'); })}>Save review</button><button onClick={() => setReviewId('')}>Cancel</button></div>}
-      {result.id && <div className="card exceptions"><h3>Create Jira issues for selected exceptions</h3><p>{selected.length} selected · at most 20 per request. First 200 exceptions retained. Repeated requests reuse existing references.</p><div className="rules"><label>Target project key<input disabled={busy} value={project} onChange={e => { setProject(e.target.value); setIssueTypes([]); setIssueType(''); setConfirm(false); setCreateResult(''); }}/></label><button disabled={busy || !project} onClick={() => action(async () => { const types = await invoke('issueTypes', { project }), preset = defaultIssueType(types); setIssueTypes(types); setIssueType(preset); setConfirm(false); if (!preset) setNotice('This project has no issue type named Task. Choose an issue type from the list.'); })}>Load project issue types</button>{issueTypes.length ? <label>Issue type<select value={issueType} onChange={e => { setIssueType(e.target.value); setConfirm(false); }}><option value="">Choose an issue type</option>{issueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label> : <label>Issue type ID<input value={issueType} onChange={e => { setIssueType(e.target.value); setConfirm(false); }}/></label>}<label>Parent key (for sub-tasks)<input value={parent} onChange={e => { setParent(e.target.value); setConfirm(false); }}/></label><label className="check"><input type="checkbox" checked={grouped} onChange={e => { setGrouped(e.target.checked); setConfirm(false); }}/>Group selected exceptions</label></div><p>Load types for the target project; Task is selected by default when the project has it (usually keep Task), otherwise choose a type. If unavailable, open GET /rest/api/3/project/PROJECTKEY and use an issueTypes[].id number; a type name or project key will not work.</p><button disabled={busy || !issueType || !project || !selected.length} onClick={() => { setCreateResult(''); setConfirm(true); }}>Review issue creation</button>{createResult && <span className="alert inline-result" role="status" aria-label="Issue creation result">{createResult}</span>}{confirm && <div className="confirmation" role="region" aria-label="Confirm issue creation"><p>{confirmCreateText({ items: result.results.filter(r => selected.includes(r.id)), grouped, project, types: issueTypes, issueType, parent })}</p><button className="primary" disabled={busy} onClick={() => action(async () => { const response = await invoke('createIssues', { runId: result.id, project, issueType, parent, grouped, selectedIds: selected, confirmed: true }); const text = issueResultText(response.created, response.reused); setNotice(text); setCreateResult(text); setConfirm(false); })}>Confirm creation</button><button onClick={() => setConfirm(false)}>Cancel</button></div>}</div>}
+      {result.id && <div className="card exceptions"><h3>Create Jira issues for selected exceptions</h3>
+        <p>{selected.length} selected · at most 20 per request. First 200 exceptions retained. Repeated requests reuse existing references.</p>
+        <div className="rules">
+          <label>Target project key<input disabled={busy} value={project} onChange={e => {
+            setProject(e.target.value); setIssueTypes([]); setIssueType(''); setIssueTypesMessage(''); setParent(''); setConfirm(false); setCreateResult('');
+          }}/></label>
+          <button disabled={busy || !project} onClick={() => action(() => loadIssueTypes(project))}>Load project issue types</button>
+          {issueTypes.length ? <label>Issue type<select disabled={busy} value={issueType} onChange={e => {
+            setIssueType(e.target.value); setParent(''); setConfirm(false);
+          }}><option value="">Choose an issue type</option>{issueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
+            : issueTypesMessage && <label>Issue type ID<input disabled={busy} value={issueType} onChange={e => { setIssueType(e.target.value); setConfirm(false); }}/></label>}
+          {isSubtask && <label>Parent key (for sub-tasks)<input disabled={busy} value={parent} onChange={e => { setParent(e.target.value); setConfirm(false); }}/></label>}
+          <label className="check"><input type="checkbox" checked={grouped} onChange={e => { setGrouped(e.target.checked); setConfirm(false); }}/>Group selected exceptions</label>
+        </div>
+        {issueTypesMessage && <p role="status">{issueTypesMessage}</p>}
+        <button className="primary" disabled={busy || !issueType || !project || !selected.length || (isSubtask && !parent)} onClick={() => { setCreateResult(''); setConfirm(true); }}>
+          {grouped ? 'Create 1 task' : `Create ${selected.length} tasks`} for {plural(selected.length, 'exception')}
+        </button>
+        {createResult && <span className="alert inline-result" role="status" aria-label="Issue creation result">
+          {[...createResult.created.map(key => ({ key, action: 'Created' })), ...createResult.reused.map(key => ({ key, action: 'Reused' }))].map(({ key, action }, i) =>
+            <React.Fragment key={key}>{i > 0 && '. '}{action} Issue: <a href={`/browse/${encodeURIComponent(key)}`} onClick={event => openIssue(event, key)}>{key}</a></React.Fragment>)}
+        </span>}
+        {confirm && <div className="confirmation" role="region" aria-label="Confirm issue creation">
+          <p>{confirmCreateText({ items: result.results.filter(r => selected.includes(r.id)), grouped, project, types: issueTypes, issueType, parent })}</p>
+          <button className="primary" disabled={busy} onClick={() => action(async () => {
+            const response = await invoke('createIssues', { runId: result.id, project, issueType, parent, grouped, selectedIds: selected, confirmed: true });
+            setNotice(issueResultText(response.created, response.reused)); setCreateResult(response); setConfirm(false);
+          })}>Confirm creation</button><button onClick={() => setConfirm(false)}>Cancel</button>
+        </div>}
+      </div>}
       <details className="card evidence"><summary>Evidence & audit</summary>
         <label className="check"><input type="checkbox" checked={originalLayout} onChange={e => setOriginalLayout(e.target.checked)}/>Include original table layouts</label>
       {result.id && <div className="card" aria-label="Run audit and report"><h3>Run audit</h3><p>Actor accountId: <code>{result.auditSummary?.who}</code></p><p>Template version: <code>{result.auditSummary?.templateVersion}</code></p><p>Annotation: {result.auditSummary?.note || 'None'}</p><button disabled={busy} onClick={() => action(async () => setAudit(await invoke('auditRun', { runId: result.id })))}>Load audit trail</button>{audit && <div className="audit-events" aria-label="Audit events">{audit.events.map((event, i) => <article className="card" key={i}><h4>{event.event}</h4><p>When: {event.when}</p><p>Actor accountId: {event.who}</p>{event.templateVersion && <p>Template version: {event.templateVersion}</p>}{event.note && <p>Annotation: {event.note}</p>}{event.status && <p>Review: {event.status}</p>}{event.selectedIds && <p>{auditSelectionText(event)}</p>}{event.created && <p>{issueResultText(event.created, event.reused, ' · ')}</p>}{event.pageId && <p>Report page: {event.pageId}</p>}</article>)}</div>}{boot?.scope.kind === 'confluence' && <button disabled={busy} onClick={() => action(async () => { const page = await invoke('createReport', { runId: result.id }); setReport(page); setNotice(`${page.reused ? 'Reused' : 'Created'} Confluence report page ${page.id}.`); })}>Generate Confluence report</button>}{report && <p>{report.reused ? 'Reused' : 'Created'} page <b>{report.id}</b> <button onClick={() => Promise.resolve(router.open(report.url || `/wiki/pages/${report.id}`)).catch(e => setError(e.message))}>Open report</button></p>}</div>}

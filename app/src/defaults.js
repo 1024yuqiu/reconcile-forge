@@ -31,7 +31,7 @@ export function chooseSources(attachments) {
 
 // The issue type whose name is Task (case-insensitive); empty when the project has none.
 export function defaultIssueType(types) {
-  const task = (Array.isArray(types) ? types : []).find(t => String(t?.name ?? '').trim().toLowerCase() === 'task');
+  const task = (Array.isArray(types) ? types : []).find(t => !t?.subtask && String(t?.name ?? '').trim().toLowerCase() === 'task');
   return task ? String(task.id) : '';
 }
 

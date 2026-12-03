@@ -18,7 +18,7 @@ async function jira(operation, p) {
   }
   if (operation === 'issueTypes') {
     const project = await json(await client.requestJira(route`/rest/api/3/project/${p.project}`));
-    return project.issueTypes.map(type => ({ id: type.id, name: type.name }));
+    return project.issueTypes.map(type => ({ id: type.id, name: type.name, ...(type.subtask ? { subtask: true } : {}) }));
   }
   if (operation === 'jql') {
     const issues = []; let nextPageToken;

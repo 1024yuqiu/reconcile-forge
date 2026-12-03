@@ -14,7 +14,7 @@ mock.module(require.resolve('@forge/resolver'), { namedExports: { makeResolver: 
 const { handler } = await import('../src/index.js');
 test('issue type resolver uses caller-authorized project metadata and rejects invalid keys', async () => {
   const context = { accountId: 'synthetic', extension: { issue: { key: 'T-1' } } };
-  assert.deepEqual(await handler.issueTypes({ context, payload: { project: 'T' } }), [{ id: '10001', name: 'Task' }, { id: '10002', name: 'Sub-task' }]);
+  assert.deepEqual(await handler.issueTypes({ context, payload: { project: 'T' } }), [{ id: '10001', name: 'Task' }, { id: '10002', name: 'Sub-task', subtask: true }]);
   assert.deepEqual(requests, ['/rest/api/3/issue/T-1?fields=project,attachment', '/rest/api/3/project/T']);
   await assert.rejects(handler.issueTypes({ context, payload: { project: '../bad' } }), /project key/);
   assert.equal(requests.filter(path => path === '/rest/api/3/project/T').length, 1);
