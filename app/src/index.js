@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { createService } from './service.js';
 import { readBytes } from './files.js';
 import { exceptionNumber, exceptionText } from './defaults.js';
+import { categoryLabels } from './describe.js';
 
 async function json(response) {
   if (!response.ok) throw new Error(`Atlassian request failed (${response.status}). Check permissions, project fields and retry.`);
@@ -81,27 +82,50 @@ definitions.loadSource = async ({ context, payload }) => {
   return result;
 };
 export const handler = makeResolver(definitions);
+const validIssueKey = issue => typeof issue === 'string' && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue);
+function displayCounts(summary, base) {
+  const labels = categoryLabels(base);
+  return Object.fromEntries(Object.entries(summary || {}).map(([status, count]) => [labels[status] || status, count]));
+}
 export async function rovoRun(payload, context) {
+  if (!validIssueKey(payload.issueKey)) throw new Error('Enter the source Jira issue key.');
   const ctx = { ...context, extension: { issue: { key: payload.issueKey } } };
   const data = await service.bootstrap(ctx);
   const template = data.templates.find(t => t.name === payload.template);
   if (!template) throw new Error('Saved template not found in this project.');
-  const ids = payload.attachmentIds ? payload.attachmentIds.split(',').map(id => id.trim()) : [payload.attachmentA, payload.attachmentB];
-  if (ids.length < 2 || ids.length > 5 || ids.some(id => !/^\d+$/.test(id))) throw new Error('Provide 2–5 comma-separated attachment IDs in template table order.');
+  const count = template.config?.keys?.length ?? template.mappings?.length ?? 2;
+  let ids;
+  if (payload.attachmentIds || payload.attachmentA || payload.attachmentB) {
+    ids = payload.attachmentIds ? String(payload.attachmentIds).split(',').map(id => id.trim()) : [payload.attachmentA, payload.attachmentB];
+    if (ids.length !== count || ids.some(id => !/^\d+$/.test(id))) throw new Error(`Provide ${count} attachment IDs in template table order.`);
+  } else {
+    if (template.sources?.length !== count || template.sources.some(source => !source?.name || source.kind === 'jql')) {
+      throw new Error('This template has no complete attachment names. Re-save it from the panel with attachments or supply attachment IDs in template order.');
+    }
+    ids = template.sources.map(({ name }) => {
+      const matches = data.attachments.filter(attachment => attachment.name === name);
+      if (!matches.length) throw new Error(`Attachment ${name} is missing from ${data.scope.id}.`);
+      if (matches.length !== 1) throw new Error(`Attachment name ${name} is ambiguous on ${data.scope.id}. Keep one matching file or specify attachment IDs.`);
+      return matches[0].id;
+    });
+  }
   const sources = ids.map((id, i) => ({ id, sheet: template.sources?.[i]?.sheet }));
   const result = await service.run(ctx, { sources, mappings: template.mappings, rules: template.rules, config: template.config, templateName: template.name });
-  return { runId: result.id, summary: result.summary, inputRows: result.inputRows };
+  return { runId: result.id, summary: result.summary, counts: displayCounts(result.summary, result.files[result.baseIndex ?? 0].name), inputRows: result.inputRows };
 }
 function rovoContext(payload, context) {
-  const issue = payload.context?.jira?.issueKey;
-  if (issue) return { ...context, extension: { issue: { key: issue } } };
+  const issue = payload.issueKey || payload.context?.jira?.issueKey;
+  if (issue) {
+    if (!validIssueKey(issue)) throw new Error('Enter the source Jira issue key.');
+    return { ...context, extension: { issue: { key: issue } } };
+  }
   const page = payload.context?.confluence?.contentId;
   if (page) return { ...context, extension: { content: { id: page } } };
-  throw new Error('Open the source issue or page before using this action.');
+  throw new Error('Provide the source Jira issue key or open the source issue or Confluence page.');
 }
 export async function rovoExplain(payload, context) {
   const run = await service.savedRun(rovoContext(payload, context), payload.runId);
-  return { runId: run.id, summary: run.summary, examples: run.exceptions.slice(0, 10).map(e => ({ ...e, id: String(exceptionNumber(e.id)), exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception numbers start at 1. Use the numbers shown when selecting exceptions.' };
+  return { runId: run.id, summary: run.summary, counts: displayCounts(run.summary, run.files[run.baseIndex ?? 0]), examples: run.exceptions.slice(0, 10).map(e => ({ ...e, id: String(exceptionNumber(e.id)), exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception numbers start at 1. Use the numbers shown when selecting exceptions.' };
 }
 export const rovoCreate = (payload, context) => {
   if (String(payload.confirmed).toLowerCase() !== 'true' || !payload.exceptionIds) throw new Error('Explicit confirmation and selected exception IDs are required.');

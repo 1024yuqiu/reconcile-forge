@@ -132,7 +132,10 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
   async function createIssues(context, payload) {
     const record = await savedRun(context, payload.runId);
     if (record.config && payload.selectedIds === undefined) throw new Error('Select specific exceptions and confirm before creating issues.');
-    if (!/^[A-Z][A-Z0-9_]*$/.test(payload.project) || !/^\d+$/.test(payload.issueType)) throw new Error('Select a valid project key and issue type ID.');
+    if (!/^[A-Z][A-Z0-9_]*$/.test(payload.project)) throw new Error('Select a valid project key.');
+    const requestedType = String(payload.issueType ?? '').trim();
+    if (!requestedType || requestedType.length > 100) throw new Error('Select an issue type name or ID.');
+    let issueType = requestedType;
     const offset = Number(payload.offset || 0);
     if (!Number.isInteger(offset) || offset < 0) throw new Error('Invalid exception offset.');
     let selected = record.exceptions.slice(offset, offset + 20);
@@ -142,7 +145,13 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
       if (selected.some(r => !r)) throw new Error('Selected exception is not in this run.');
       if (payload.confirmed !== true) throw new Error('Explicit confirmation is required for selected exceptions.');
     }
-    await appendAudit(record, { event: 'issue-confirmation', who: context.accountId, confirmed: payload.confirmed === true, project: payload.project, issueType: payload.issueType, grouped: Boolean(payload.grouped), selectedIds: selected.map(r => r.id), selected: selected.map(r => ({ id: r.id, key: r.label })) });
+    if (!/^\d+$/.test(requestedType)) {
+      const types = await jira('issueTypes', { project: payload.project });
+      const matches = types.filter(type => String(type.name).trim().toLowerCase() === requestedType.toLowerCase());
+      if (matches.length !== 1 || !/^\d+$/.test(matches[0].id)) throw new Error(`Issue type ${requestedType} is missing or ambiguous in ${payload.project}. Choose a unique issue type or enter its ID.`);
+      issueType = String(matches[0].id);
+    }
+    await appendAudit(record, { event: 'issue-confirmation', who: context.accountId, confirmed: payload.confirmed === true, project: payload.project, issueType, grouped: Boolean(payload.grouped), selectedIds: selected.map(r => r.id), selected: selected.map(r => ({ id: r.id, key: r.label })) });
     // The dedupe hash covers the exception content only; display-only fields (amounts) are left out so existing issues keep being recognised.
     const core = ({ review, amounts, ...row }) => row;
     const groupedRows = payload.selectedIds ? selected : record.exceptions;
@@ -151,7 +160,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     for (const row of rows) {
       // Stable across reruns, scoped to source, target, rule set and exception content.
       const evidence = core(row);
-      const hash = digest(stableStringify([record.source.kind, record.source.id, payload.project, payload.issueType, payload.parent || '', record.rules, record.mappings, evidence]));
+      const hash = digest(stableStringify([record.source.kind, record.source.id, payload.project, issueType, payload.parent || '', record.rules, record.mappings, evidence]));
       const label = `reconcile-${hash}`;
       const cached = await store.get(`dedupe:${hash}`);
       if (cached) { await jira('issue', { key: cached.issue }); if (cached.tracking) await trackIssue(record, cached.tracking); reused.push(cached.issue); continue; }
@@ -162,7 +171,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
         await trackIssue(record, tracking);
         reused.push(existing); continue;
       }
-      const fields = { project: { key: payload.project }, issuetype: { id: payload.issueType }, summary: issueSummary({ rows: groupedRows, row, grouped: payload.grouped, record }), labels: ['reconcile', label], description: issueDescription({ record, rows: payload.grouped ? groupedRows : [row], grouped: payload.grouped }) };
+      const fields = { project: { key: payload.project }, issuetype: { id: issueType }, summary: issueSummary({ rows: groupedRows, row, grouped: payload.grouped, record }), labels: ['reconcile', label], description: issueDescription({ record, rows: payload.grouped ? groupedRows : [row], grouped: payload.grouped }) };
       if (payload.parent) { if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(payload.parent)) throw new Error('Invalid parent issue key.'); fields.parent = { key: payload.parent }; }
       const issue = await jira('create', { fields });
       const tracking = { issue: issue.key, keys: (payload.grouped ? selected : [row]).map(r => r.key), configIdentity: configIdentity(record), when: now() };
@@ -214,8 +223,21 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     async saveTemplate(context, payload) {
       const s = await scope(context);
       if (typeof payload.name !== 'string' || !payload.name.trim() || payload.name.length > 80 || JSON.stringify(payload).length > 16000) throw new Error('Use a template name of 1–80 characters and a small rule set.');
+      let sources = payload.sources;
+      if (sources !== undefined) {
+        if (!Array.isArray(sources) || sources.length < 2 || sources.length > 5) throw new Error('Select 2–5 template sources.');
+        const list = sources.some(input => input?.id !== undefined && input.kind !== 'jql') ? await attachments(s) : [];
+        sources = sources.map(input => {
+          if (input?.kind === 'jql') return { kind: 'jql' };
+          const sheet = input?.sheet;
+          if (input?.id === undefined) return { sheet }; // Templates from older panels may contain just the worksheet.
+          const attachment = list.find(a => a.id === String(input.id));
+          if (!attachment) throw new Error('Template attachment is not on this issue or page.');
+          return { name: attachment.name, sheet };
+        });
+      }
       const templates = await store.get(`templates:${s.namespace}`) || [];
-      const next = [...templates.filter(t => t.name !== payload.name), { name: payload.name, rules: payload.rules, mappings: payload.mappings, config: payload.config, sources: payload.sources }].slice(-20);
+      const next = [...templates.filter(t => t.name !== payload.name), { name: payload.name, rules: payload.rules, mappings: payload.mappings, config: payload.config, sources }].slice(-20);
       if (new TextEncoder().encode(JSON.stringify(next)).byteLength > 180000) throw new Error('Template collection is full. Use fewer mapped fields or replace an existing template.');
       await store.set(`templates:${s.namespace}`, next);
       for (const old of templates.filter(t => !next.some(n => n.name === t.name))) await store.delete(`reviews:${s.namespace}:${digest(old.name)}`);
