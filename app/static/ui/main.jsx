@@ -195,8 +195,8 @@ function App() {
     }
     confirmedMapping.current = { config: nextConfig, name: recordedTemplateName(namedTemplate) };
     setMappingConfirmed(true);
-    setResult(output); setAudit(null); setReport(null); setConfig(nextConfig); setSelected([]); setConfirm(false); setReviewId(''); setFilter('all'); setPage(0); setNotice('Reconciliation complete. Review possible matches before accepting any pair.');
     if (output.id) setBoot(await invoke('bootstrap'));
+    setResult(output); setAudit(null); setReport(null); setConfig(nextConfig); setSelected([]); setConfirm(false); setReviewId(''); setFilter('all'); setPage(0); setNotice('Reconciliation complete. Review possible matches before accepting any pair.');
   }
   async function applyTemplate(t) {
     if (t.sources && t.sources.length === sources.length) {
