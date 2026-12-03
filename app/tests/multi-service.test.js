@@ -141,6 +141,7 @@ test('resolved exceptions add one evidence comment, repeated balanced runs reuse
   const balanced=await f.service.run(f.context,f.payload);
   assert.equal(f.comments.length,1);assert.match(f.comments[0].text,new RegExp(balanced.id));assert.match(f.comments[0].text,/no status was changed/);
   assert.deepEqual(balanced.readyToClose,[{issue:'T-2',evidenceRunId:balanced.id}]);
+  assert.equal(balanced.trackedIssueCount, 1);
   await f.service.run(f.context,f.payload);assert.equal(f.comments.length,1);
   f.files[1].rows[0].Amount='106';assert.equal((await f.service.run(f.context,f.payload)).readyToClose.length,0);
   f.files[1].rows[0].Amount='100';await f.service.run(f.context,f.payload);assert.equal(f.comments.length,2);

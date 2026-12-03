@@ -50,12 +50,13 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
   }
   async function reconcileLinked(s, record, verified) {
     const refs = await store.get(linksKey(record)) || [], identity = configIdentity(record);
-    if (!record.config || !refs.some(r => r.configIdentity === identity)) return { readyToClose: [] };
+    const tracked = refs.filter(r => r.configIdentity === identity);
+    if (!record.config || !tracked.length) return { readyToClose: [], trackedIssueCount: 0 };
     // A compact Worker summary cannot establish that a particular key now matches.
     // Re-read authorized attachments and recompute on Forge before posting any comment.
     const current = verified || reconcileTables(await Promise.all(record.sources.map(input => source(s, input))), record.config);
     const matched = new Set(current.results.filter(r => r.status === 'matched').map(r => r.key)), readyToClose = [];
-    for (const ref of refs.filter(r => r.configIdentity === identity)) {
+    for (const ref of tracked) {
       if (!ref.keys.every(key => matched.has(key))) { delete ref.resolvedRunId; continue; }
       if (!ref.resolvedRunId) {
         await jira('comment', { key: ref.issue, text: `Reconcile: previously reported exceptions now balance. Ready for manual closure; no status was changed.\nVerified run: ${record.id}\nWhen: ${record.when}\nSources: ${record.files.join(' / ')}\nMatched keys: ${ref.keys.join(', ')}\nSummary: ${JSON.stringify(current.summary)}` });
@@ -66,7 +67,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
       readyToClose.push({ issue: ref.issue, evidenceRunId: ref.resolvedRunId });
     }
     await store.set(linksKey(record), refs);
-    return { readyToClose };
+    return { readyToClose, trackedIssueCount: tracked.length };
   }
   async function run(context, payload) {
     const s = await scope(context);
@@ -111,7 +112,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     if (result.results.some(r => typeof r.id !== 'string' || typeof r.key !== 'string' || typeof r.label !== 'string' || !Array.isArray(r.entries) || r.entries.length !== payload.sources.length || !Array.isArray(r.diffs) || !Array.isArray(r.counts))) throw new Error('Invalid worker exception evidence.');
     // Client results are explicitly user-supplied evidence; persist only the compact exception subset.
     const saved = await persist(s, payload, result, payload.sources.map(p => ({ name: list.find(a => a.id === String(p.id))?.name || 'JQL' })));
-    return { id: saved.id, savedExceptions: saved.savedExceptions, auditSummary: saved.auditSummary, readyToClose: saved.readyToClose, ...(saved.resolutionWarning ? { resolutionWarning: saved.resolutionWarning } : {}), reviews: saved.results.filter(r => r.status !== 'matched').slice(0, MAX_SAVED_EXCEPTIONS).map(r => ({ id: r.id, signature: r.signature, review: r.review })) };
+    return { id: saved.id, savedExceptions: saved.savedExceptions, auditSummary: saved.auditSummary, readyToClose: saved.readyToClose, trackedIssueCount: saved.trackedIssueCount, ...(saved.resolutionWarning ? { resolutionWarning: saved.resolutionWarning } : {}), reviews: saved.results.filter(r => r.status !== 'matched').slice(0, MAX_SAVED_EXCEPTIONS).map(r => ({ id: r.id, signature: r.signature, review: r.review })) };
   }
   async function reviewException(context, payload) {
     const record = await savedRun(context, payload.runId);
