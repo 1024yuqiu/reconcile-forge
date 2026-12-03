@@ -5,7 +5,7 @@ const errors = [];
 const typeHint = 'This project has no issue type named Task. Choose an issue type from the list.';
 async function open(patch) {
   const page = await browser.newPage(); page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/mock-bridge.js', async route => { const response = await route.fetch(); await route.fulfill({ response, body: patch(await response.text()) }); });
+  await page.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => { const response = await route.fetch(); await route.fulfill({ response, body: patch(await response.text()) }); });
   await page.goto('http://127.0.0.1:4178/?three-tables');
   return page;
 }
@@ -38,20 +38,27 @@ try {
   await manual.close();
 
   // 3. A project without a type named Task keeps the issue type empty and says so.
-  const noTask = await open(text => text.replace("[{ id: '10001', name: 'Task' }]", "[{ id: '10001', name: 'Story' }, { id: '10002', name: 'Bug' }]"));
+  const noTask = await open(text => text.replace("[{ id: '10001', name: 'Task' }]", "[{ id: '10001', name: 'Story' }, { id: '10002', name: 'Bug' }, { id: '10003', name: 'Sub-task', subtask: true }]"));
   await settle(noTask);
-  await noTask.getByLabel('Ignore leading zeros in keys', { exact: true }).check();
-  await noTask.getByLabel('Aggregate C', { exact: true }).check();
-  await noTask.getByRole('button', { name: 'Confirm column mapping', exact: true }).click();
-  await noTask.getByRole('button', { name: 'Run reconciliation', exact: true }).click();
+  await noTask.getByRole('button', { name: 'Confirm mapping & run', exact: true }).click();
   await noTask.locator('.metrics').waitFor();
-  await noTask.getByRole('button', { name: 'Load project issue types', exact: true }).click(); await settle(noTask);
+  await settle(noTask);
   const select = noTask.locator('select', { has: noTask.locator('option', { hasText: 'Choose an issue type' }) });
   assert.equal(await select.inputValue(), '');
   await noTask.getByText(typeHint, { exact: true }).waitFor();
-  assert.equal(await noTask.getByRole('button', { name: 'Review issue creation', exact: true }).isDisabled(), true);
+  const create = noTask.getByRole('button', { name: /^Create 1 task for/ });
+  await noTask.getByLabel('Select exception 3', { exact: true }).check();
+  assert.equal(await create.isDisabled(), true);
+  const parent = noTask.getByLabel('Parent key (for sub-tasks)', { exact: true });
+  assert.equal(await parent.count(), 0);
   await select.selectOption('10002');
   assert.equal(await select.inputValue(), '10002');
+  assert.equal(await parent.count(), 0);
+  await select.selectOption('10003');
+  await parent.waitFor();
+  assert.equal(await create.isDisabled(), true);
+  await parent.fill('DEMO-24');
+  assert.equal(await create.isEnabled(), true);
   await noTask.close();
   assert.deepEqual(errors, []);
   console.log('D6 UI passed: ledger/bank/invoices selection independent of attachment order; ambiguous names ask for manual A/B/C; missing Task leaves the issue type empty with a notice.');

@@ -11,7 +11,7 @@ const settle = async () => {
 };
 const errors = []; page.on('pageerror', e => errors.push(e.message));
 try {
-  await page.route('**/mock-bridge.js', async route => {
+  await page.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace('setTimeout(resolve, 80)', "setTimeout(resolve, 250)") });
   });
@@ -40,11 +40,11 @@ try {
     });
     await page.getByLabel('Worksheet B', { exact: true }).selectOption(sheet);
     assert.equal(await meta.innerText(), 'Loading…');
-    assert.equal(await button('Confirm column mapping').isDisabled(), true);
     assert.equal(await page.locator('.run-bar button').isDisabled(), true);
     await settle();
     const correct = new RegExp(`^${i % 2 ? 6 : 1} rows ·`);
     assert.match(await meta.innerText(), correct);
+    assert.equal(await button('Confirm mapping & run').isEnabled(), true);
     const seen = await page.evaluate(() => { window.d3Observer.disconnect(); return window.d3Seen; });
     assert.ok(seen.includes('Loading…'));
     assert.ok(seen.every(value => value === 'Loading…' || correct.test(value)), JSON.stringify(seen));

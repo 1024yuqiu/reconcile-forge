@@ -13,14 +13,14 @@ const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const money = v => isNum(v) ? v.toFixed(2) : v === null || v === undefined || v === '' ? '(empty)' : String(v);
 const shown = v => (v === null || v === undefined || v === '' ? '(empty)' : String(v));
 
-export function categoryLabels(base = 'reference file') {
-  return { matched: 'Matched', mismatch: 'Value mismatch', 'only-a': `Only in ${base}`, 'only-b': `Missing from ${base}`, duplicate: 'Duplicate keys' };
+export function categoryLabels(base = 'reference file', tableCount = 2) {
+  return { matched: 'Matched', mismatch: 'Value mismatch', 'only-a': tableCount > 2 ? `In ${base}, missing from a comparison` : `Only in ${base}`, 'only-b': `Missing from ${base}`, duplicate: 'Duplicate keys' };
 }
 
 export function resultSummaryText(run) {
   const base = run.tableNames[run.baseIndex], counts = run.summary;
   const summary = [`${counts.matched} matched`, plural(counts.mismatch, 'value mismatch', 'value mismatches'),
-    `${counts['only-a']} only in ${base}`, `${counts['only-b']} missing from ${base}`, plural(counts.duplicate, 'duplicate key')].join(', ');
+    `${counts['only-a']} ${run.tableNames.length > 2 ? `in ${base} and missing from a comparison` : `only in ${base}`}`, `${counts['only-b']} missing from ${base}`, plural(counts.duplicate, 'duplicate key')].join(', ');
   const balances = run.statements.map(statement => `${base} vs ${statement.name}: ${statement.balances ? 'amounts balance after missing items' : `amount residual ${money(statement.residual)}`}`);
   const difference = run.results.find(row => row.diffs.some(diff => diff.type === 'number'))?.diffs.find(diff => diff.type === 'number');
   const example = difference ? `${difference.field} in ${run.tableNames[difference.table]}: ${money(difference.a)} → ${money(difference.b)}` : '';

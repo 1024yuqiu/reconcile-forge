@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const browser = await chromium.launch({ ...(process.env.RECONCILE_BROWSER === 'edge' ? { channel: 'msedge' } : {}), headless: true });
 const problems = [];
-const HEADING = 'Your exports. One clear answer.';
+const HEADING = 'Month-end reconciliation inside your close ticket';
 const CHANGED = 'Attachments changed since your last session, so sources were re-checked.';
 const AUTO = "Sources were auto-selected from this issue's attachments. Please re-check sources and worksheets, or click Reset.";
 const SESSION = 'Restored from your last session. Please re-check sources and worksheets, or click Reset.';
@@ -16,7 +16,7 @@ async function open(patch = text => text, url = 'http://127.0.0.1:4178/?three-ta
   page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (['error', 'warning'].includes(m.type())) problems.push(`console.${m.type()}: ${m.text()}`); });
   page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
-  await page.route('**/mock-bridge.js', async route => { const response = await route.fetch(); await route.fulfill({ response, body: patch(await response.text()) }); });
+  await page.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => { const response = await route.fetch(); await route.fulfill({ response, body: patch(await response.text()) }); });
   await page.goto(url);
   return page;
 }
@@ -27,11 +27,9 @@ const values = (page, letters = ['A', 'B', 'C']) => Promise.all(letters.map(l =>
 const cards = page => page.locator('.card.source').count();
 async function runAndSelect(page) {
   await settle(page);
-  await page.getByLabel('Ignore leading zeros in keys', { exact: true }).check();
-  await page.getByLabel('Aggregate C', { exact: true }).check();
-  await button(page, 'Confirm column mapping').click(); await button(page, 'Run reconciliation').click();
+  await button(page, 'Confirm mapping & run').click();
   await page.locator('.metrics').waitFor();
-  await button(page, 'Load project issue types').click(); await settle(page);
+  await settle(page);
 }
 try {
   // 6 + 4. Loading state first; no default A/B cards before identification finishes; same heading before and after.
@@ -97,42 +95,45 @@ try {
   const boxes = create.getByRole('checkbox', { name: /^Select exception / });
   await create.getByRole('checkbox', { name: 'Select exception 3', exact: true }).check();
   const region = create.getByRole('region', { name: 'Confirm issue creation' });
-  await button(create, 'Review issue creation').click();
-  assert.match(await region.locator('p').innerText(), /^Create one grouped issue for Exception #2 \(key 3\) in \S+, type Task \(10001\)\?$/);
+  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
+  assert.match(await region.locator('p').innerText(), /^Create one grouped issue for Exception #3 \(key 3\) in \S+, type Task \(10001\)\?$/);
   let other = null;
   for (const box of await boxes.all()) if (!(await box.isChecked())) { other = box; break; }
   await other.check();
-  await button(create, 'Review issue creation').click();
+  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
   assert.match(await region.locator('p').innerText(), /^Create one grouped issue for 2 exceptions: #\d+ \(key [^)]+\), #\d+ \(key [^)]+\) in \S+, type Task \(10001\)\?$/);
   await create.getByLabel('Group selected exceptions', { exact: true }).uncheck();
-  await button(create, 'Review issue creation').click();
+  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
   assert.match(await region.locator('p').innerText(), /^Create 2 separate issues for 2 exceptions: .* type Task \(10001\)\?$/);
   await create.getByLabel('Group selected exceptions', { exact: true }).check();
   await other.uncheck();
-  await button(create, 'Review issue creation').click(); await button(create, 'Confirm creation').click(); await idle(create);
+  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click(); await button(create, 'Confirm creation').click(); await idle(create);
   const inline = create.getByRole('status', { name: 'Issue creation result' });
   const text = await inline.innerText();
   assert.match(text, /^(Created|Reused) Issue: \S+$/);
   assert.equal(await create.getByText(text, { exact: true }).count(), 2); // top banner + beside the button
   assert.equal(await create.locator('.exceptions').getByText(text, { exact: true }).count(), 1);
   assert.doesNotMatch(await create.locator('main').innerText(), /Created: none|Reused: none/);
+  await create.locator('details.evidence > summary').click();
+  assert.equal(await create.getByRole('button', { name: 'Generate Confluence report', exact: true }).count(), 0);
   await button(create, 'Load audit trail').click(); await idle(create);
-  const confirmation = create.locator('.audit-events article').filter({ has: create.getByRole('heading', { name: 'issue-confirmation', exact: true }) }).last();
-  assert.match(await confirmation.innerText(), /Selected exceptions: 1 · Exception #2 \(key 3\) · Confirmed: true · Grouped: true/);
+  const confirmation = create.locator('[data-event="issue-confirmation"]').last();
+  assert.match(await confirmation.innerText(), /Selected exceptions: 1 · Exception #3 \(key 3\) · Confirmed: true · Grouped: true/);
   // Confirmation records the selection; the separate result event records the created/reused issue keys.
-  const event = create.locator('.audit-events article').filter({ has: create.getByRole('heading', { name: 'issue-result', exact: true }) }).last();
+  const event = create.locator('[data-event="issue-result"]').last();
   assert.ok((await event.innerText()).includes(text));
   assert.doesNotMatch(await event.innerText(), /Created:|Reused:/);
   await create.close();
 
-  // 8. Old audit record (selectedIds only) renders "Exception IDs: #0".
+  // 8. Old audit record (selectedIds only) renders "Exception IDs: #1".
   const old = await open(text => text.replace('return service[operation](context, payload);', "if (operation === 'auditRun') return { events: [{ event: 'issue-confirmation', when: '2026-01-01T00:00:00Z', who: 'old', selectedIds: [0], confirmed: true, grouped: true, project: 'KAN', issueType: '10003', created: ['KAN-9'], reused: [] }] };\n  return service[operation](context, payload);"));
   await runAndSelect(old);
+  await old.locator('details.evidence > summary').click();
   await button(old, 'Load audit trail').click(); await idle(old);
-  assert.match(await old.locator('.audit-events').innerText(), /Selected exceptions: 1 · Exception IDs: #0 · Confirmed: true/);
+  assert.match(await old.locator('.audit-events').innerText(), /Selected exceptions: 1 · Exception IDs: #1 · Confirmed: true/);
   assert.match(await old.locator('.audit-events').innerText(), /Created Issue: KAN-9/);
   await old.close();
 
   assert.deepEqual(problems, []);
-  console.log('D7 UI passed: Identifying attachments… first; one heading everywhere; Reset keeps three cards (recognized and manual); session restore vs added/removed attachments; confirmation wording; result beside the button; old audit "Exception IDs: #0"; no console errors, warnings or HTTP errors.');
+  console.log('D7 UI passed: Identifying attachments… first; one heading everywhere; Reset keeps three cards (recognized and manual); session restore vs added/removed attachments; confirmation wording; result beside the button; old audit "Exception IDs: #1"; no console errors, warnings or HTTP errors.');
 } finally { await browser.close(); }

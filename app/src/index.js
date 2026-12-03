@@ -83,8 +83,8 @@ definitions.loadSource = async ({ context, payload }) => {
 };
 export const handler = makeResolver(definitions);
 const validIssueKey = issue => typeof issue === 'string' && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue);
-function displayCounts(summary, base) {
-  const labels = categoryLabels(base);
+function displayCounts(summary, files, base = 0) {
+  const labels = categoryLabels(files[base], files.length);
   return Object.fromEntries(Object.entries(summary || {}).map(([status, count]) => [labels[status] || status, count]));
 }
 export async function rovoRun(payload, context) {
@@ -111,7 +111,7 @@ export async function rovoRun(payload, context) {
   }
   const sources = ids.map((id, i) => ({ id, sheet: template.sources?.[i]?.sheet }));
   const result = await service.run(ctx, { sources, mappings: template.mappings, rules: template.rules, config: template.config, templateName: template.name });
-  return { runId: result.id, summary: result.summary, counts: displayCounts(result.summary, result.files[result.baseIndex ?? 0].name), inputRows: result.inputRows };
+  return { runId: result.id, summary: result.summary, counts: displayCounts(result.summary, result.files.map(file => file.name), result.baseIndex), inputRows: result.inputRows };
 }
 function rovoContext(payload, context) {
   const issue = payload.issueKey || payload.context?.jira?.issueKey;
@@ -125,7 +125,7 @@ function rovoContext(payload, context) {
 }
 export async function rovoExplain(payload, context) {
   const run = await service.savedRun(rovoContext(payload, context), payload.runId);
-  return { runId: run.id, summary: run.summary, counts: displayCounts(run.summary, run.files[run.baseIndex ?? 0]), examples: run.exceptions.slice(0, 10).map(e => ({ ...e, id: String(exceptionNumber(e.id)), exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception numbers start at 1. Use the numbers shown when selecting exceptions.' };
+  return { runId: run.id, summary: run.summary, counts: displayCounts(run.summary, run.files, run.baseIndex), examples: run.exceptions.slice(0, 10).map(e => ({ ...e, id: String(exceptionNumber(e.id)), exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception numbers start at 1. Use the numbers shown when selecting exceptions.' };
 }
 export const rovoCreate = (payload, context) => {
   if (String(payload.confirmed).toLowerCase() !== 'true' || !payload.exceptionIds) throw new Error('Explicit confirmation and selected exception IDs are required.');

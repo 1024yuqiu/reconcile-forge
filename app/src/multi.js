@@ -69,7 +69,7 @@ export function configuredDate(value, formats) {
   return null;
 }
 
-export function suggestOptions(files, config) {
+export function suggestOptions(files, config, { detectLeadingZeros = true } = {}) {
   const keyRules = { ...config.keyRules, leadingZeros: false };
   const aggregate = files.map(() => false);
   const evidence = { leadingZeros: false, aggregate: files.map(() => false) };
@@ -89,19 +89,22 @@ export function suggestOptions(files, config) {
   });
   const base = config.baseIndex ?? 0;
   const overlap = groups => groups.map(group => [...groups[base].keys()].filter(key => group.has(key)).length);
-  const original = index(keyRules), normalized = index({ ...keyRules, leadingZeros: true });
-  const before = overlap(original), after = overlap(normalized);
-  // Keep identifiers distinct within each file and require a strict comparison gain.
-  if (normalized.every((group, t) => group.size === original[t].size)
-      && after.every((n, t) => n >= before[t]) && after.some((n, t) => n > before[t])) {
-    keyRules.leadingZeros = true;
-    evidence.leadingZeros = true;
+  let groups = index(keyRules);
+  if (detectLeadingZeros) {
+    const normalized = index({ ...keyRules, leadingZeros: true });
+    const before = overlap(groups), after = overlap(normalized);
+    // Keep identifiers distinct within each file and require a strict comparison gain.
+    if (normalized.every((group, t) => group.size === groups[t].size)
+        && after.every((n, t) => n >= before[t]) && after.some((n, t) => n > before[t])) {
+      keyRules.leadingZeros = true;
+      evidence.leadingZeros = true;
+      groups = normalized;
+    }
   }
 
   const fields = config.fields.filter(f => f.type !== 'ignore');
   const numbers = fields.filter(f => f.type === 'number');
   if (!numbers.length || fields.some(f => files.some((file, t) => !file.headers.includes(f.columns[t])))) return options;
-  const groups = keyRules.leadingZeros ? normalized : original;
   function matchesTotal(rows, t, other, u) {
     return numbers.every(f => {
       const cents = rows.map(row => amountInCents(row[f.columns[t]]));

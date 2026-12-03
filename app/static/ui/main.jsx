@@ -147,7 +147,8 @@ function App() {
       sessionKey.current = `reconcile-session:${data.scope.kind}:${data.scope.id}`; snapshot.current = attachmentSnapshot(data.attachments);
       let previous;
       try { previous = JSON.parse(sessionStorage.getItem(sessionKey.current)); } catch {}
-      await Promise.all([startFrom(planStart(data.attachments, previous), previous), loadIssueTypes(target)]);
+      const [loaded] = await Promise.allSettled([startFrom(planStart(data.attachments, previous), previous), loadIssueTypes(target)]);
+      if (loaded.status === 'rejected') throw loaded.reason;
       setSessionReady(true);
     } finally { setIdentifying(false); }
   }); }, []);
@@ -168,10 +169,16 @@ function App() {
     const data = await invoke('bootstrap'); setBoot(data); snapshot.current = attachmentSnapshot(data.attachments);
     const target = data.scope.kind === 'jira' ? data.scope.namespace.slice('project:'.length) : '';
     setProject(target);
-    await Promise.all([startFrom(planStart(data.attachments, null), null), loadIssueTypes(target)]);
+    const [loaded] = await Promise.allSettled([startFrom(planStart(data.attachments, null), null), loadIssueTypes(target)]);
+    if (loaded.status === 'rejected') throw loaded.reason;
   }); }
   function changeSource(i, value) { setSources(s => s.map((v, j) => i === j ? value : v)); setFiles(f => f.map((v, j) => i === j ? null : v)); setConfig(null); setMappingConfirmed(false); invalidate(); }
   function changeConfig(next) { setConfig(next); setMappingConfirmed(false); setDetectedOptions(null); invalidate(); }
+  function dismissLeadingZeros() {
+    const { keyRules, aggregate, evidence } = suggestOptions(files, config, { detectLeadingZeros: false });
+    setConfig({ ...config, keyRules, aggregate: config.aggregate.map((enabled, i) => enabled && aggregate[i]) });
+    setDetectedOptions(evidence); setMappingConfirmed(false); invalidate();
+  }
   function updateField(id, patch) { changeConfig({ ...config, fields: config.fields.map(f => f.id === id ? { ...f, ...patch } : f) }); }
   async function run(nextConfig = config, confirmMapping = false) {
     if (!mappingReady) throw new Error('Load the sources and map all active columns before running.');
@@ -200,12 +207,12 @@ function App() {
       const fields = [];
       for (const kind of ['amount', 'date']) if (t.mappings[0][kind]) fields.push({ id: kind, name: kind, type: kind === 'amount' ? 'number' : 'date', columns: t.mappings.map(m => m[kind]), abs: t.rules.amountTolerance, percent: t.rules.percentTolerance, days: t.rules.dateTolerance });
       (t.mappings[0].compare || []).forEach((h, i) => fields.push({ id: `text-${i}`, name: h, type: 'text', columns: t.mappings.map(m => m.compare[i]), ...t.rules }));
-      setConfig({ ...initialConfig(files), keys: t.mappings.map(m => m.keys), fields, keyRules: t.rules });
+      setConfig({ baseIndex: 0, keys: t.mappings.map(m => m.keys), fields, keyRules: t.rules, aggregate: sources.map(() => false), acceptedPairs: [] });
     }
     setTemplateName(t.name); setNamedTemplate(t.name); setMappingConfirmed(true); setDetectedOptions(null); invalidate();
   }
   const filtered = result?.results.filter(r => (filter === 'all' || r.status === filter) && (!hideReviewed || !r.review) && (!statementView || r.pairs.some(p => ['only-a', 'only-b'].includes(p.status))) && JSON.stringify(r).toLowerCase().includes(search.toLowerCase())) || [];
-  const labels = categoryLabels(result?.tableNames[result.baseIndex]);
+  const labels = categoryLabels(result?.tableNames[result.baseIndex], result?.tableNames.length);
   const savedIds = new Set(result?.results.filter(r => r.signature).map(r => r.id));
   const mappingReady = config && files.every((file, t) => file?.rows.length
     && config.keys[t]?.length && config.keys[t].length === config.keys[0].length
@@ -216,7 +223,7 @@ function App() {
     <div className="heading"><div><p className="eyebrow">{boot ? `${boot.scope.kind === 'confluence' ? 'CONFLUENCE PAGE' : 'JIRA ISSUE'} / ${boot.scope.id}` : 'Reconcile / Loading'}</p><h1>Month-end reconciliation inside your close ticket</h1><p>Compare ledger, bank and invoice exports, turn each difference into a Jira task, rerun to prove it's fixed.</p></div></div>
     <nav aria-label="Workspace"><button className={tab === 'workspace' ? 'active' : ''} onClick={() => setTab('workspace')}>Reconciliation</button><button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>Run history <span>{boot?.history.length || 0}</span></button></nav>
     {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert" role="status">{notice}</div>}
-    {tab === 'history' ? <section className="card"><h2>Recent runs on this {boot?.scope.kind === 'jira' ? 'issue' : 'page'}</h2><p>Last 20 summaries. Open the source files and rerun to review full results.</p>{boot?.history.map(h => <article className="history" key={h.id}><strong>{h.files.join(' ↔ ')}</strong><span>{new Date(h.when).toLocaleString()} · {h.who}</span><code>{h.id}</code><p>{Object.entries(h.summary).map(([s, n]) => `${categoryLabels(h.files[h.baseIndex ?? 0])[s]}: ${n}`).join(' · ')}</p></article>)}</section> : <>
+    {tab === 'history' ? <section className="card"><h2>Recent runs on this {boot?.scope.kind === 'jira' ? 'issue' : 'page'}</h2><p>Last 20 summaries. Open the source files and rerun to review full results.</p>{boot?.history.map(h => <article className="history" key={h.id}><strong>{h.files.join(' ↔ ')}</strong><span>{new Date(h.when).toLocaleString()} · {h.who}</span><code>{h.id}</code><p>{Object.entries(h.summary).map(([s, n]) => `${categoryLabels(h.files[h.baseIndex ?? 0], h.files.length)[s]}: ${n}`).join(' · ')}</p></article>)}</section> : <>
     <section className="sources"><h2><span className="step">1</span> Choose your sources</h2>{identifying ? <div className="card identifying" role="status">Identifying attachments…</div> : <><div className="source-grid">{sources.map((source, i) => <div className="card source" key={i}>
       <div className="card-title"><b className={`letter ${i ? 'b' : ''}`}>{letter(i)}</b><div><h3>{i ? 'Comparison table' : 'Reference table'}</h3><p>{i ? 'Bank statement or issue export' : 'AP ledger or baseline export'}</p></div>{sources.length > 2 && <button disabled={busy} aria-label={`Remove table ${letter(i)}`} onClick={() => { setSources(s => s.filter((_, j) => j !== i)); setFiles(f => f.filter((_, j) => j !== i)); setConfig(null); invalidate(); }}>Remove</button>}</div>
       <label>Source<select disabled={busy} aria-label={`Source ${letter(i)}`} value={source.kind === 'jql' ? 'jql' : source.id} onChange={e => changeSource(i, e.target.value === 'jql' ? { kind: 'jql', jql: '' } : { id: e.target.value })}><option value="">Select attachment</option>{boot?.attachments.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}{i > 0 && (advancedOpen || source.kind === 'jql') && <option value="jql">JQL result</option>}</select></label>
@@ -235,7 +242,7 @@ function App() {
       <MappingTable files={files} config={config} advice={mappingConfirmed ? [] : mappingAdvice}
         onKeyChange={(t, column) => changeConfig({ ...config, keys: config.keys.map((keys, i) => i === t ? [column] : keys), acceptedPairs: [] })}
         onFieldChange={(field, t, column) => updateField(field.id, { columns: field.columns.map((name, i) => i === t ? column : name) })}/>
-      {detectedOptions && <div className="rules detected-options">{detectedOptions.leadingZeros && config.keyRules.leadingZeros && <button type="button" onClick={() => { setConfig({ ...config, keyRules: { ...config.keyRules, leadingZeros: false } }); setDetectedOptions({ ...detectedOptions, leadingZeros: false }); setMappingConfirmed(false); invalidate(); }}>Leading zeros ignored to match more keys ×</button>}{detectedOptions.aggregate.map((detected, t) => detected && config.aggregate[t] && <button type="button" key={t} onClick={() => { setConfig({ ...config, aggregate: config.aggregate.map((value, i) => i === t ? false : value) }); setMappingConfirmed(false); invalidate(); }}>{files[t].name}: repeated keys sum to matching amounts ×</button>)}</div>}
+      {detectedOptions && <div className="rules detected-options">{detectedOptions.leadingZeros && config.keyRules.leadingZeros && <button type="button" onClick={dismissLeadingZeros}>Leading zeros ignored to match more keys ×</button>}{detectedOptions.aggregate.map((detected, t) => detected && config.aggregate[t] && <button type="button" key={t} onClick={() => { setConfig({ ...config, aggregate: config.aggregate.map((value, i) => i === t ? false : value) }); setMappingConfirmed(false); invalidate(); }}>{files[t].name}: repeated keys sum to matching amounts ×</button>)}</div>}
       <div className="run-bar">{!mappingReady && <p>Choose all missing columns before confirming the mapping.</p>}<button className="primary" disabled={busy || !mappingReady} onClick={() => action(() => run(config, true))}>{mappingConfirmed ? 'Run reconciliation' : 'Confirm mapping & run'}</button></div>
       </>}
       <details className="advanced" open={advancedOpen} onToggle={e => setAdvancedOpen(e.currentTarget.open)}><summary>Advanced</summary>
@@ -273,7 +280,7 @@ function App() {
         <td>{savedIds.has(r.id) && <input type="checkbox" aria-label={`Select exception ${r.label}`} checked={selected.includes(r.id)} disabled={busy || (!selected.includes(r.id) && selected.length >= 20)} onChange={e => { setSelected(s => e.target.checked ? [...s, r.id] : s.filter(id => id !== r.id)); setConfirm(false); setCreateResult(''); }}/>}</td>
         <td className="key">{r.label}</td><td>{r.status !== 'matched' && <small className="exception-number">{exceptionText(r)}</small>}<span className={`badge ${r.status}`}>{labels[r.status]}</span><p>{r.pass}</p>{r.combination && <p>{r.combination.map((rows, t) => `${letter(t)}: ${rows.map(c => `${JSON.parse(c.key).join(' / ')} (row ${c.row})`).join(' + ') || 'missing'}`).join(' ↔ ')}</p>}{r.review && <b>{r.review.status} previously</b>}</td>
         {r.entries.map((entry, t) => <td key={t} className={r.diffs.some(d => d.table === t || result.baseIndex === t) ? 'diff-cell' : ''}>{entry ? <><b>Present</b><div>{config.fields.filter(f => f.type === 'number').map(f => <div key={f.id}>{f.name}: {(entry.values[f.id] / 100).toFixed(2)}</div>)}</div><details><summary>{entry.components.length} source row{entry.components.length === 1 ? '' : 's'}</summary>{entry.components.map(c => <p key={c.row}>{sourceRowText(c, config.keys[t], config.fields, t)}</p>)}</details></> : 'Missing'}</td>)}
-        <td>{r.diffs.map((d, i) => <div className="diff" key={i}><b>{d.field} · table {letter(d.table)}</b>: <mark>{String(d.a)}</mark> → <mark>{String(d.b)}</mark>{d.delta !== null && ` · Δ ${d.delta}${d.type === 'date' ? ' days' : ''}`}</div>)}{r.pairs.filter(p => !['matched', 'mismatch', 'absent'].includes(p.status)).map(p => <p key={p.table}>{letter(p.table)}: {labels[p.status]}</p>)}{r.review && <p>{r.review.note}</p>}{savedIds.has(r.id) && <button disabled={busy} onClick={() => { setReviewId(r.id); setReviewNote(r.review?.note || ''); }}>Review exception</button>}</td>
+        <td>{r.diffs.map((d, i) => <div className="diff" key={i}><b>{d.field} · table {letter(d.table)}</b>: <mark>{String(d.a)}</mark> → <mark>{String(d.b)}</mark>{d.delta !== null && ` · Δ ${d.delta}${d.type === 'date' ? ' days' : ''}`}</div>)}{r.pairs.filter(p => !['matched', 'mismatch', 'absent'].includes(p.status)).map(p => <p key={p.table}>{p.status === 'only-a' ? `Missing from ${files[p.table].name}` : p.status === 'only-b' ? `Only in ${files[p.table].name}` : `${files[p.table].name}: ${labels[p.status]}`}</p>)}{r.review && <p>{r.review.note}</p>}{savedIds.has(r.id) && <button disabled={busy} onClick={() => { setReviewId(r.id); setReviewNote(r.review?.note || ''); }}>Review exception</button>}</td>
       </tr>)}</tbody></table></div>{!filtered.length && <p className="empty">No rows match these filters.</p>}
       <div className="pagination"><span>Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / 25))}</span><button disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><button disabled={(page + 1) * 25 >= filtered.length} onClick={() => setPage(page + 1)}>Next</button></div></div>
       {reviewId && <div className="card confirmation" role="region" aria-label="Review exception"><h3>Review {exceptionText(result.results.find(r => r.id === reviewId))}</h3><label>Review status<select aria-label="Review status" value={reviewStatus} onChange={e => setReviewStatus(e.target.value)}><option>Explained</option><option>Ignored</option></select></label><label>Review note<textarea maxLength={500} value={reviewNote} onChange={e => setReviewNote(e.target.value)}/></label><button disabled={busy} onClick={() => action(async () => { const review = await invoke('reviewException', { runId: result.id, id: reviewId, status: reviewStatus, note: reviewNote }); setResult(r => ({ ...r, results: r.results.map(row => row.id === reviewId ? { ...row, review } : row) })); setReviewId(''); setNotice('Review remembered for this template and unchanged exception evidence.'); })}>Save review</button><button onClick={() => setReviewId('')}>Cancel</button></div>}
@@ -284,7 +291,7 @@ function App() {
             setProject(e.target.value); setIssueTypes([]); setIssueType(''); setIssueTypesMessage(''); setParent(''); setConfirm(false); setCreateResult('');
           }}/></label>
           <button disabled={busy || !project} onClick={() => action(() => loadIssueTypes(project))}>Load project issue types</button>
-          {issueTypes.length ? <label>Issue type<select disabled={busy} value={issueType} onChange={e => {
+          {issueTypes.length ? <label>Issue type<select aria-label="Issue type" disabled={busy} value={issueType} onChange={e => {
             setIssueType(e.target.value); setParent(''); setConfirm(false);
           }}><option value="">Choose an issue type</option>{issueTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
             : issueTypesMessage && <label>Issue type ID<input disabled={busy} value={issueType} onChange={e => { setIssueType(e.target.value); setConfirm(false); }}/></label>}

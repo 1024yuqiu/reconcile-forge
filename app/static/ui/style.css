@@ -17,4 +17,5 @@
 .advanced .source-actions{margin-bottom:16px}
 .evidence>label{margin:0 0 12px}
 .section-title .result-summary{font-size:15px;max-width:75ch;overflow-wrap:anywhere}
+.metric span{overflow-wrap:anywhere}
 .exception-number{display:block;margin-bottom:8px;color:var(--ds-text-subtle,#626f86)}

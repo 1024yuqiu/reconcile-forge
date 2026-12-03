@@ -12,9 +12,11 @@ try {
   await page.goto('http://127.0.0.1:4178/?three-tables'); await settle();
   // Auto-selection of the three-table sample: A ledger, B bank, C invoices (attachment ids 0, 1, 2 in the mock).
   for (const [letter, id] of [['A', '0'], ['B', '1'], ['C', '2']]) assert.equal(await page.getByLabel(`Source ${letter}`, { exact: true }).inputValue(), id);
-  await page.getByLabel('Ignore leading zeros in keys', { exact: true }).check();
-  await page.getByLabel('Aggregate C', { exact: true }).check();
-  await button('Confirm column mapping').click(); await button('Run reconciliation').click();
+  assert.ok(await page.getByLabel('Column mapping suggestions').isVisible());
+  await page.locator("details.advanced > summary").click();
+  assert.equal(await page.getByLabel('Ignore leading zeros in keys', { exact: true }).isChecked(), true);
+  assert.equal(await page.getByLabel('Aggregate C', { exact: true }).isChecked(), true);
+  await button('Confirm mapping & run').click();
   await page.locator('.metrics').waitFor();
   assert.deepEqual(await page.locator('.metric strong').allTextContents(), ['3', '1', '2', '2', '0']);
   const before = await page.locator('.results').innerText();
@@ -27,8 +29,9 @@ try {
   await page.getByLabel('Saved template', { exact: true }).selectOption('D5 preserved run'); await settle();
   assert.equal(await page.locator('.results').count(), 0);
   await button('Run reconciliation').click(); await page.locator('.metrics').waitFor();
-  // Loading the project's issue types selects Task by default.
-  await button('Load project issue types').click(); await settle();
+  // The issue's project types have already loaded.
+  await settle();
+  await page.locator("details.evidence > summary").click();
   const typeSelect = page.locator('select', { has: page.locator('option', { hasText: 'Choose an issue type' }) });
   assert.equal(await typeSelect.inputValue(), '10001');
   const boxes = page.getByRole('checkbox', { name: /^Select exception / });
@@ -44,14 +47,14 @@ try {
         await box.check();
         if ((await page.locator('.exceptions p').first().innerText()).startsWith('3 selected')) break;
       }
-      await button('Review issue creation').click(); await button('Confirm creation').click(); await settle();
+      await button(/^Create \d+ tasks? for \d+ exceptions?$/).click(); await button('Confirm creation').click(); await settle();
       await button('Load audit trail').click(); await settle();
-      const event = page.locator('.audit-events article').filter({ has: page.getByRole('heading', { name: 'issue-confirmation', exact: true }) }).last();
+      const event = page.locator('[data-event="issue-confirmation"]').last();
       assert.match(await event.innerText(), new RegExp(`Selected exceptions: ${count} · Exception #\\d+ \\(key [^)]+\\)`));
-      if (count === 1) assert.match(await event.innerText(), /Exception #2 \(key 3\)/);
+      if (count === 1) assert.match(await event.innerText(), /Exception #3 \(key 3\)/);
       assert.match(await event.innerText(), new RegExp(`Grouped: ${grouped}`));
     }
   }
   assert.deepEqual(errors, []);
-  console.log('D5 UI passed: real three-table counts; result preserved through rename/save; saved template selectable; three sources auto-selected as ledger/bank/invoices; Task preselected as issue type; grouped and individual audit counts 1/3 with readable Exception #N (key …), including key 3 (Exception #2).');
+  console.log('D5 UI passed: real three-table counts; result preserved through rename/save; saved template selectable; three sources auto-selected as ledger/bank/invoices; Task preselected as issue type; grouped and individual audit counts 1/3 with readable Exception #N (key …), including key 3 (Exception #3).');
 } finally { await browser.close(); }
