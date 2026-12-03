@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const state = new Map(), writes = [];
+const issueTypes = [
+  { id: '10001', name: '任务' },
+  { id: '10004', name: 'Task', subtask: true },
+  { id: '10002', name: 'Work' },
+  { id: '10003', name: 'Work' }
+];
 mock.module(require.resolve('@forge/api'), { defaultExport: { asUser: () => ({ requestJira: async (path, options) => {
-  if (path === '/rest/api/3/project/TEST') return { ok: true, json: async () => ({ issueTypes: [{ id: '10001', name: 'Task' }, { id: '10002', name: 'Work' }, { id: '10003', name: 'Work' }] }) };
+  if (path === '/rest/api/3/project/TEST') return { ok: true, json: async () => ({ issueTypes }) };
   if (path.includes('search/jql')) return { ok: true, json: async () => ({ issues: [] }) };
   if (options?.method === 'POST') { writes.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ key: `TEST-${writes.length}` }) }; }
   return { ok: true, json: async () => ({ key: 'TEST-1', fields: { project: { key: 'TEST' } } }) };
 } }) }, namedExports: { route: (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), ''), assumeTrustedRoute: p => p } });
-mock.module(require.resolve('@forge/kvs'), { namedExports: { kvs: { get: async k => state.get(k), set: async (k, v) => state.set(k, v) } } });
+mock.module(require.resolve('@forge/kvs'), { namedExports: { kvs: { get: async k => state.get(k), set: async (k, v) => state.set(k, v), delete: async k => state.delete(k) } } });
 mock.module(require.resolve('@forge/resolver'), { namedExports: { makeResolver: d => d } });
 const { rovoCreate, rovoExplain } = await import('../src/index.js');
 const record = { id: 'group-test', templateName: '', source: { kind: 'jira', id: 'TEST-1' }, config: {}, files: ['synthetic.csv'], rules: {}, mappings: {}, exceptionCount: 2, exceptions: [{ id: '0', label: 'A', key: 'A', status: 'mismatch', diffs: '5.01' }, { id: '1', label: 'B', key: 'B', status: 'only-a', diffs: '' }] };
@@ -45,4 +51,18 @@ test('Rovo explain names exceptions by sequence number and key', async () => {
   assert.deepEqual(explained.examples.map(e => e.exception), ['Exception #1 (key A)', 'Exception #2 (key B)']);
   assert.deepEqual(explained.examples.map(e => e.id), ['1', '2']);
   assert.match(explained.note, /start at 1/);
+});
+
+test('localized Task aliases resolve to one non-subtask and still reject ambiguity', async () => {
+  for (const issueType of ['Task', '任务', '任務']) {
+    const result = await rovoCreate({ ...payload, issueType }, {});
+    assert.deepEqual(result.reused, ['TEST-1']);
+  }
+  issueTypes.push({ id: '10005', name: '任務' });
+  try {
+    await assert.rejects(rovoCreate(payload, {}), /missing or ambiguous/);
+  } finally {
+    issueTypes.pop();
+  }
+  assert.equal(writes.length, 1);
 });

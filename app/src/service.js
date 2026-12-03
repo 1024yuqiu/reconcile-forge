@@ -1,6 +1,6 @@
 import { normalize, reconcile } from './reconcile.js';
 import { reconcileTables, exceptionSignature, rawExceptionKey, stableStringify } from './multi.js';
-import { exceptionText } from './defaults.js';
+import { exceptionText, namedIssueTypes } from './defaults.js';
 import { issueDescription, issueSummary, amountsOf, UNSAVED_TEMPLATE } from './describe.js';
 export const MAX_SAVED_EXCEPTIONS = 200;
 
@@ -187,7 +187,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     }
     if (!/^\d+$/.test(requestedType)) {
       const types = await jira('issueTypes', { project: payload.project });
-      const matches = types.filter(type => String(type.name).trim().toLowerCase() === requestedType.toLowerCase());
+      const matches = namedIssueTypes(types, requestedType);
       if (matches.length !== 1 || !/^\d+$/.test(matches[0].id)) throw new Error(`Issue type ${requestedType} is missing or ambiguous in ${payload.project}. Choose a unique issue type or enter its ID.`);
       issueType = String(matches[0].id);
     }

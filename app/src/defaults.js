@@ -32,9 +32,19 @@ export function chooseSources(attachments) {
   return { sources: sorted.map(s => ({ id: s.a.id })), reason: 'roles' };
 }
 
+const TASK_NAMES = ['task', '任务', '任務'];
+const typeName = value => {
+  const name = String(value ?? '').trim().toLowerCase();
+  return TASK_NAMES.includes(name) ? TASK_NAMES[0] : name;
+};
+export function namedIssueTypes(types, name) {
+  const expected = typeName(name);
+  return (Array.isArray(types) ? types : []).filter(t => !t?.subtask && typeName(t?.name) === expected);
+}
+
 // Select only an unambiguous non-subtask Task, including Jira's Chinese name.
 export function defaultIssueType(types) {
-  const matches = (Array.isArray(types) ? types : []).filter(t => !t?.subtask && ['task', '任务', '任務'].includes(String(t?.name ?? '').trim().toLowerCase()));
+  const matches = namedIssueTypes(types, 'Task');
   return matches.length === 1 ? String(matches[0].id) : '';
 }
 
