@@ -8,6 +8,32 @@ const errors = [], evidence = [];
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const advanced = page => page.locator('details.advanced > summary').click();
 try {
+  const retryContext = await browser.newContext();
+  const retryPage = await retryContext.newPage();
+  retryPage.on('pageerror', e => errors.push(e.message));
+  await retryPage.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('export async function invoke(operation, payload) {', `
+      let failNextSave = true;
+      export async function invoke(operation, payload) {
+        if (operation === 'saveRun' && failNextSave) {
+          failNextSave = false;
+          throw new Error('Synthetic save failure');
+        }
+    `);
+    await route.fulfill({ response, body });
+  });
+  await retryPage.goto('http://127.0.0.1:4178/');
+  await button(retryPage, 'Confirm mapping & run').click();
+  await retryPage.getByRole('alert').filter({ hasText: 'Synthetic save failure' }).waitFor();
+  assert.equal(await retryPage.locator('.run-bar button').textContent(), 'Confirm mapping & run');
+  assert.equal(await retryPage.locator('.metrics').count(), 0);
+  await button(retryPage, 'Confirm mapping & run').click();
+  await retryPage.locator('.metrics').waitFor();
+  await retryPage.waitForFunction(() => !document.querySelector('.run-bar button').disabled);
+  assert.equal(await button(retryPage, 'Run reconciliation').isEnabled(), true);
+  evidence.push({ failedSaveKeepsMappingUnconfirmed: true, retryConfirmsMapping: true });
+  await retryContext.close();
   for (const width of [1440, 375]) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, acceptDownloads: true });
     const page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', e => errors.push(e.message));

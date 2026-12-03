@@ -186,16 +186,17 @@ function App() {
     if (!mappingReady) throw new Error('Load the sources and map all active columns before running.');
     if (!mappingConfirmed && !confirmMapping) throw new Error('Confirm the column mapping before running.');
     const output = await workerTask({ operation: 'run', files, config: nextConfig });
-    setMappingConfirmed(true);
     if (sources.every(s => !s.local)) {
       const compact = compactResult(output);
       const saved = await invoke('saveRun', { sources, config: nextConfig, templateName: recordedTemplateName(namedTemplate), note: runNote, result: compact });
       const byId = new Map(saved.reviews.map(r => [r.id, r]));
       output.results = output.results.map(r => ({ ...r, ...byId.get(r.id) }));
-      output.id = saved.id; output.savedExceptions = saved.savedExceptions; output.auditSummary = saved.auditSummary; output.readyToClose = saved.readyToClose; output.trackedIssueCount = saved.trackedIssueCount; output.resolutionWarning = saved.resolutionWarning; setBoot(await invoke('bootstrap'));
+      output.id = saved.id; output.savedExceptions = saved.savedExceptions; output.auditSummary = saved.auditSummary; output.readyToClose = saved.readyToClose; output.trackedIssueCount = saved.trackedIssueCount; output.resolutionWarning = saved.resolutionWarning;
     }
     confirmedMapping.current = { config: nextConfig, name: recordedTemplateName(namedTemplate) };
+    setMappingConfirmed(true);
     setResult(output); setAudit(null); setReport(null); setConfig(nextConfig); setSelected([]); setConfirm(false); setReviewId(''); setFilter('all'); setPage(0); setNotice('Reconciliation complete. Review possible matches before accepting any pair.');
+    if (output.id) setBoot(await invoke('bootstrap'));
   }
   async function applyTemplate(t) {
     if (t.sources && t.sources.length === sources.length) {
