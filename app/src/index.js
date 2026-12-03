@@ -99,10 +99,15 @@ export async function rovoRun(payload, context) {
     ids = payload.attachmentIds ? String(payload.attachmentIds).split(',').map(id => id.trim()) : [payload.attachmentA, payload.attachmentB];
     if (ids.length !== count || ids.some(id => !/^\d+$/.test(id))) throw new Error(`Provide ${count} attachment IDs in template table order.`);
   } else {
-    if (template.sources?.length !== count || template.sources.some(source => !source?.name || source.kind === 'jql')) {
+    if (template.sources?.length !== count || template.sources.some(source => (!source?.name && source?.id === undefined) || source.kind === 'jql')) {
       throw new Error('This template has no complete attachment names. Re-save it from the panel with attachments or supply attachment IDs in template order.');
     }
-    ids = template.sources.map(({ name }) => {
+    ids = template.sources.map(({ name, id }) => {
+      if (!name) {
+        const attachment = data.attachments.find(attachment => String(attachment.id) === String(id));
+        if (!attachment) throw new Error(`An attachment saved in this older template is no longer attached to ${data.scope.id}. Re-save the template from the panel with the current attachments.`);
+        return attachment.id;
+      }
       const matches = data.attachments.filter(attachment => attachment.name === name);
       if (!matches.length) throw new Error(`Attachment ${name} is missing from ${data.scope.id}.`);
       if (matches.length !== 1) throw new Error(`Attachment name ${name} is ambiguous on ${data.scope.id}. Keep one matching file or specify attachment IDs.`);

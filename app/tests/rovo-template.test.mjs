@@ -50,3 +50,14 @@ test('Rovo resolves authorized attachment names in saved table order and rejects
   await assert.rejects(rovoRun({ ...request, template: 'Legacy' }, {}), /Re-save it from the panel/);
   assert.equal((await rovoRun({ ...request, template: 'Legacy', attachmentIds: '10,20' }, {})).summary.matched, 1);
 });
+
+test('Rovo reuses pre-upgrade template IDs only while attached to the source issue', async () => {
+  const config = { keys: [['Order ID'], ['Order ID']], fields: [], keyRules: DEFAULT_RULES };
+  state.set('templates:project:CLOSE', [{ name: 'Old ID template', config, sources: [{ id: '10' }, { id: 20 }] }]);
+  const request = { issueKey: 'CLOSE-1', template: 'Old ID template' };
+  downloads.length = 0;
+  assert.equal((await rovoRun(request, {})).summary.matched, 1);
+  assert.deepEqual(downloads, ['10', '20']);
+  await assert.rejects(rovoRun({ ...request, issueKey: 'CLOSE-2' }, {}), /no longer attached.*Re-save/i);
+  assert.deepEqual(downloads, ['10', '20']);
+});
