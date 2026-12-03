@@ -134,7 +134,7 @@ function App() {
     try {
       const types = await invoke('issueTypes', { project: target }), preset = defaultIssueType(types);
       setIssueTypes(types); setIssueType(preset);
-      if (!preset) setIssueTypesMessage('This project has no issue type named Task. Choose an issue type from the list.');
+      if (!preset) setIssueTypesMessage('No unique Task issue type found. Choose an issue type from the list.');
     } catch (error) {
       setIssueTypesMessage(`Could not load issue types. Retry or enter a known issue type ID. ${error.message}`);
     }

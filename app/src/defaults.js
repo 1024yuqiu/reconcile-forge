@@ -29,10 +29,10 @@ export function chooseSources(attachments) {
   return { sources: sorted.map(s => ({ id: s.a.id })), reason: 'roles' };
 }
 
-// The issue type whose name is Task (case-insensitive); empty when the project has none.
+// Select only an unambiguous non-subtask Task, including Jira's Chinese name.
 export function defaultIssueType(types) {
-  const task = (Array.isArray(types) ? types : []).find(t => !t?.subtask && String(t?.name ?? '').trim().toLowerCase() === 'task');
-  return task ? String(task.id) : '';
+  const matches = (Array.isArray(types) ? types : []).filter(t => !t?.subtask && ['task', '任务', '任務'].includes(String(t?.name ?? '').trim().toLowerCase()));
+  return matches.length === 1 ? String(matches[0].id) : '';
 }
 
 // Storage uses zero-based result positions. Every display uses the same one-based number.

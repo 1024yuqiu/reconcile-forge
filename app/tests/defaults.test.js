@@ -49,6 +49,12 @@ test('Task is the default issue type; without Task the default stays empty', () 
   assert.equal(defaultIssueType(undefined), '');
 });
 
+test('localized task type is selected only when unambiguous and not a subtask', () => {
+  assert.equal(defaultIssueType([{ id: '10001', name: '长篇故事' }, { id: '10003', name: '任务' }, { id: '10004', name: '故事' }]), '10003');
+  assert.equal(defaultIssueType([{ id: '1', name: '任务', subtask: true }]), '');
+  assert.equal(defaultIssueType([{ id: '1', name: 'Task' }, { id: '2', name: '任务' }]), '');
+});
+
 test('exception text names the sequence number and the key', () => {
   assert.equal(exceptionText({ id: '0', label: 'close-501' }), 'Exception #1 (key close-501)');
 });

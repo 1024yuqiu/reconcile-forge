@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const browser = await chromium.launch({ ...(process.env.RECONCILE_BROWSER === 'edge' ? { channel: 'msedge' } : {}), headless: true });
 const errors = [];
-const typeHint = 'This project has no issue type named Task. Choose an issue type from the list.';
+const typeHint = 'No unique Task issue type found. Choose an issue type from the list.';
 async function open(patch) {
   const page = await browser.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => { const response = await route.fetch(); await route.fulfill({ response, body: patch(await response.text()) }); });
