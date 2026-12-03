@@ -2,6 +2,10 @@
 
 All rows and customer labels are invented.
 
+## Month-end close
+
+The 40-key October close includes a 5.01 fee, duplicate bank payment, a split invoice, a missing invoice and a two-day timing difference. Use the original and corrected exports to test reconciliation and closure. [Month-end example](month-end/README.md)
+
 ## Three attached tables
 
 `three-tables/ledger.csv`, `bank.xlsx` (Transactions sheet), and `invoices.csv` use `config.json`. Expected counts: 3 matched, 1 mismatch, 2 only in base, 2 missing from base, 0 duplicates. Key 3's row shows **Δ 5**; the **5.01** residual (5 plus Key 2's tolerated 0.01) is shown in the collapsible Reconciliation statement section. Components remain visible; no FX conversion is performed.

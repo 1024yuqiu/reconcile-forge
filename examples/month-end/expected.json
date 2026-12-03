@@ -1,0 +1,20 @@
+{
+  "initial": {
+    "sources": ["ledger.csv", "bank.xlsx", "invoices.csv"],
+    "inputRows": [40, 41, 40],
+    "summary": { "matched": 36, "mismatch": 2, "only-a": 1, "only-b": 0, "duplicate": 1 },
+    "residuals": [405.01, 0]
+  },
+  "bankCorrected": {
+    "sources": ["ledger.csv", "bank-fixed.xlsx", "invoices.csv"],
+    "inputRows": [40, 40, 40],
+    "summary": { "matched": 39, "mismatch": 0, "only-a": 1, "only-b": 0, "duplicate": 0 },
+    "residuals": [0, 0]
+  },
+  "allCorrected": {
+    "sources": ["ledger.csv", "bank-fixed.xlsx", "invoices-fixed.csv"],
+    "inputRows": [40, 40, 41],
+    "summary": { "matched": 40, "mismatch": 0, "only-a": 0, "only-b": 0, "duplicate": 0 },
+    "residuals": [0, 0]
+  }
+}
