@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { compactResult, reconcileTables, stableStringify } from '../src/multi.js';
-import { prepareMapping } from '../src/defaults.js';
+import { keepConfirmedAfterRemove, prepareMapping } from '../src/defaults.js';
 import { createService } from '../src/service.js';
 
 const file = (name, values) => ({
@@ -183,4 +183,19 @@ for (const changedRules of [false, true]) test('a 4.1.6/4.2.0 label reuses the o
   assert.deepEqual((await f.create(current)).reused, ['C-99']);
   assert.deepEqual(f.created, []);
 });
+
+test('removing an extra or blank source slot preserves a confirmed two-table mapping', () => {
+  const f = fixture();
+  const confirmed = { config: prepareMapping([f.ledger, f.bank]).config, name: '' };
+  const threeBlank = [{ id: '' }, { id: '' }, { id: '' }];
+  const noFiles = [null, null, null];
+  assert.equal(keepConfirmedAfterRemove(confirmed, threeBlank, noFiles, 2), true);
+  assert.equal(keepConfirmedAfterRemove(confirmed, threeBlank, noFiles, 1), true);
+  assert.equal(keepConfirmedAfterRemove(confirmed, [{ id: '0' }, { id: '2' }, { id: '' }], [f.ledger, f.fixed, null], 2), true);
+  assert.equal(keepConfirmedAfterRemove(confirmed, [{ id: '0' }, { id: '2' }, { id: '3' }], [f.ledger, f.fixed, f.partial], 0), false);
+  const threeConfirmed = { config: { ...confirmed.config, keys: [['Order ID'], ['Order ID'], ['Order ID']] }, name: '' };
+  assert.equal(keepConfirmedAfterRemove(threeConfirmed, threeBlank, noFiles, 2), false);
+  assert.equal(keepConfirmedAfterRemove(null, threeBlank, noFiles, 2), false);
+});
+
 

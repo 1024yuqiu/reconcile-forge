@@ -177,6 +177,15 @@ export function prepareMapping(files, confirmed) {
   const { keyRules, aggregate, evidence } = suggestOptions(files, base);
   return { config: { ...base, keyRules, aggregate }, advice, evidence, mappingConfirmed: false };
 }
+// Keep a previously confirmed mapping when removing an extra or blank source slot
+// (e.g. removing the 3rd blank card shown after uploading a corrected file to a 2-table issue).
+export function keepConfirmedAfterRemove(confirmed, sources, files, index) {
+  const known = confirmed?.config?.keys?.length ?? 0;
+  if (known < 2 || !Array.isArray(sources) || sources.length - 1 < known) return false;
+  const source = sources[index];
+  const blankSlot = !source?.id && !source?.local && source?.kind !== 'jql' && !files?.[index];
+  return blankSlot || index >= known;
+}
 // Template name recorded with a run: only a template the user saved or loaded; the default text in the name box is not one.
 export const recordedTemplateName = namedTemplate => (typeof namedTemplate === 'string' ? namedTemplate.trim() : '');
 // Returns { config, mappingConfirmed, optionsReset } for restoring a session after loading files. config is null when the

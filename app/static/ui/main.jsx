@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { invoke, view, router } from '@forge/bridge';
 import { STATUSES } from '../../src/reconcile.js';
 import { suggestOptions, compactResult, PASSES } from '../../src/multi.js';
-import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionNumber, exceptionText, issueResultText, manualHint, OPTIONS_RECHECK, planStart, prepareMapping, restoreSession, sessionRecord } from '../../src/defaults.js';
+import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionNumber, exceptionText, issueResultText, keepConfirmedAfterRemove, manualHint, OPTIONS_RECHECK, planStart, prepareMapping, restoreSession, sessionRecord } from '../../src/defaults.js';
 import { categoryLabels, plural, resultSummaryText, sourceRowText } from '../../src/describe.js';
 import './style.css';
 import { latestPreview } from './preview-state.js';
@@ -156,8 +156,11 @@ function App() {
   useEffect(() => {
     if (!sessionReady || !sessionKey.current || busy) return;
     try {
-      if (sources.some(s => s.local || (!s.id && s.kind !== 'jql'))) sessionStorage.removeItem(sessionKey.current);
-      else sessionStorage.setItem(sessionKey.current, JSON.stringify(sessionRecord({ sources, config, mappingConfirmed, attachments: snapshot.current, namedTemplate, confirmed: confirmedMapping.current })));
+      if (sources.some(s => s.local)) sessionStorage.removeItem(sessionKey.current);
+      else if (sources.some(s => !s.id && s.kind !== 'jql')) {
+        if (confirmedMapping.current) sessionStorage.setItem(sessionKey.current, JSON.stringify({ confirmed: confirmedMapping.current }));
+        else sessionStorage.removeItem(sessionKey.current);
+      } else sessionStorage.setItem(sessionKey.current, JSON.stringify(sessionRecord({ sources, config, mappingConfirmed, attachments: snapshot.current, namedTemplate, confirmed: confirmedMapping.current })));
     } catch {}
   }, [sources, config, mappingConfirmed, namedTemplate, busy, sessionReady]);
   // Reset returns to the state of a first open: attachments are read again and sources are chosen the same way.
@@ -231,7 +234,7 @@ function App() {
     {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert" role="status">{notice}</div>}
     {tab === 'history' ? <section className="card"><h2>Recent runs on this {boot?.scope.kind === 'jira' ? 'issue' : 'page'}</h2><p>Last 20 summaries. Open the source files and rerun to review full results.</p>{boot?.history.map(h => <article className="history" key={h.id}><strong>{h.files.join(' ↔ ')}</strong><span>{new Date(h.when).toLocaleString()} · {h.who}</span><code>{h.id}</code><p>{Object.entries(h.summary).map(([s, n]) => `${categoryLabels(h.files[h.baseIndex ?? 0], h.files.length)[s]}: ${n}`).join(' · ')}</p></article>)}</section> : <>
     <section className="sources"><h2><span className="step">1</span> Choose your sources</h2>{identifying ? <div className="card identifying" role="status">Identifying attachments…</div> : <><div className="source-grid">{sources.map((source, i) => <div className="card source" key={i}>
-      <div className="card-title"><b className={`letter ${i ? 'b' : ''}`}>{letter(i)}</b><div><h3>{i ? 'Comparison table' : 'Reference table'}</h3><p>{i ? 'Bank statement or issue export' : 'AP ledger or baseline export'}</p></div>{sources.length > 2 && <button disabled={busy} aria-label={`Remove table ${letter(i)}`} onClick={() => { setSources(s => s.filter((_, j) => j !== i)); setFiles(f => f.filter((_, j) => j !== i)); setConfig(null); setMappingConfirmed(false); confirmedMapping.current = null; invalidate(); }}>Remove</button>}</div>
+      <div className="card-title"><b className={`letter ${i ? 'b' : ''}`}>{letter(i)}</b><div><h3>{i ? 'Comparison table' : 'Reference table'}</h3><p>{i ? 'Bank statement or issue export' : 'AP ledger or baseline export'}</p></div>{sources.length > 2 && <button disabled={busy} aria-label={`Remove table ${letter(i)}`} onClick={() => { if (!keepConfirmedAfterRemove(confirmedMapping.current, sources, files, i)) confirmedMapping.current = null; setSources(s => s.filter((_, j) => j !== i)); setFiles(f => f.filter((_, j) => j !== i)); setConfig(null); setMappingConfirmed(false); invalidate(); }}>Remove</button>}</div>
       <label>Source<select disabled={busy} aria-label={`Source ${letter(i)}`} value={source.kind === 'jql' ? 'jql' : source.id} onChange={e => changeSource(i, e.target.value === 'jql' ? { kind: 'jql', jql: '' } : { id: e.target.value })}><option value="">Select attachment</option>{boot?.attachments.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}{i > 0 && (advancedOpen || source.kind === 'jql') && <option value="jql">JQL result</option>}</select></label>
       {files[i] && <div className="file-meta"><strong>{files[i].name}</strong><span>{previewLoading ? 'Loading…' : `${files[i].rows.length.toLocaleString()} rows · ${files[i].headers.length} columns · header row ${files[i].headerRow || 1}`}</span>{files[i].sheets?.length > 1 && <label>Worksheet {letter(i)}<select aria-label={`Worksheet ${letter(i)}`} value={source.sheet || files[i].sheet} disabled={busy} onChange={e => { const sheet = e.target.value; action(async () => {
         const nextSources = sources.map((s, j) => j === i ? { ...s, sheet } : s);

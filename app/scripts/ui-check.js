@@ -34,6 +34,44 @@ try {
   assert.equal(await button(retryPage, 'Run reconciliation').isEnabled(), true);
   evidence.push({ failedSaveKeepsMappingUnconfirmed: true, retryConfirmsMapping: true });
   await retryContext.close();
+  // Reproduce cg24 live M-1 reload bug: 2-table run with auto leading-zeros -> add 3rd corrected attachment + reload -> 3 blank cards -> Remove table C -> load fixed -> leading-zeros & confirmed state must survive.
+  const rerunContext = await browser.newContext();
+  const rerunPage = await rerunContext.newPage();
+  rerunPage.on('pageerror', e => errors.push(e.message));
+  await rerunPage.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace("const files = v3 ? await Promise.all(v3Bytes.map(f => readBytes(f.bytes, f.name))) : phase4 ? await Promise.all([", `
+        const flipMode = params.has('cg24-flip');
+        const flipFiles = [
+          { name: 'ledger.csv', headers: ['Order ID', 'Amount'], rows: [{ 'Order ID': '0001', Amount: '10.00' }, { 'Order ID': '0002', Amount: '20.00' }, { 'Order ID': '0003', Amount: '30.00' }] },
+          { name: 'bank.csv', headers: ['Order ID', 'Amount'], rows: [{ 'Order ID': '1', Amount: '10.00' }, { 'Order ID': '2', Amount: '20.00' }] },
+          { name: 'bank-fixed.csv', headers: ['Order ID', 'Amount'], rows: [{ 'Order ID': '0001', Amount: '10.00' }, { 'Order ID': '0002', Amount: '20.00' }, { 'Order ID': '0003', Amount: '30.00' }] }
+        ];
+        const files = flipMode ? flipFiles.slice(0, localStorage.getItem('cg24-fixed') ? 3 : 2) : v3 ? await Promise.all(v3Bytes.map(f => readBytes(f.bytes, f.name))) : phase4 ? await Promise.all([
+      `);
+    await route.fulfill({ response, body });
+  });
+  await rerunPage.goto('http://127.0.0.1:4178/?cg24-flip');
+  await button(rerunPage, 'Confirm mapping & run').waitFor();
+  await advanced(rerunPage);
+  assert.equal(await rerunPage.getByLabel('Ignore leading zeros in keys', { exact: true }).isChecked(), true);
+  await button(rerunPage, 'Confirm mapping & run').click();
+  await rerunPage.locator('.metrics').waitFor();
+  await rerunPage.waitForFunction(() => !document.querySelector('.run-bar button').disabled);
+  await rerunPage.evaluate(() => localStorage.setItem('cg24-fixed', '1'));
+  await rerunPage.reload();
+  await button(rerunPage, 'Remove table C').waitFor();
+  await button(rerunPage, 'Remove table C').click();
+  await rerunPage.getByLabel('Source A', { exact: true }).selectOption({ label: 'ledger.csv' });
+  await rerunPage.getByLabel('Source B', { exact: true }).selectOption({ label: 'bank-fixed.csv' });
+  await button(rerunPage, 'Load selected sources').click();
+  await rerunPage.locator('.run-bar button').waitFor();
+  await advanced(rerunPage);
+  assert.equal(await rerunPage.getByLabel('Ignore leading zeros in keys', { exact: true }).isChecked(), true);
+  assert.equal(await rerunPage.locator('.run-bar button').textContent(), 'Run reconciliation');
+  evidence.push({ reloadRemoveExtraCardPreservesLeadingZeros: true });
+  await rerunContext.close();
   for (const width of [1440, 375]) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, acceptDownloads: true });
     const page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', e => errors.push(e.message));
