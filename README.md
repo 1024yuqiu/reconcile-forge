@@ -120,6 +120,8 @@ All values are development measurements on three identical, narrow synthetic tab
 
 **4.2.0** adds assisted defaults, a single mapping confirmation, simplified Jira and Confluence panels, month-end example exports, links to verified tasks, an audit table and filename-based Rovo runs.
 
+When upgrading from **4.1.6**, an existing Jira issue that says `Exception #0` refers to `Exception #1` in the current panel.
+
 Production 2.1.0 passed a read-only Jira smoke check on an existing synthetic test issue: the three attachments returned **3 / 1 / 2 / 2 / 0**, the checked source issue fields remained unchanged, and no issue was created. The existing sharing link still displays the app, both products and the expected scopes. Production Confluence macro rendering remains unverified: the existing synthetic page contains only a development macro, and no page was changed during the read-only production check. Its successful development coverage below is separate.
 
 On development 3.8.0, real Jira and Confluence UI runs compared three attached files containing **6 / 6 / 7** data rows. Both returned **3 matched / 1 value mismatch / 2 only in base / 2 missing from base / 0 duplicates**. Actual downloaded workbooks were checked for ten worksheets, eight result keys and the differing amount cell's colour.
