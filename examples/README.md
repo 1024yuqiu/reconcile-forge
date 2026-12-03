@@ -24,6 +24,6 @@ Keys are compared case-insensitively and shown in lowercase in the panel (e.g. P
 
 The report page is created in the same space as the target page, at the same level (not as a child page); generating again reuses the same report page.
 
-XLSX files default to the worksheet with the most parsed data rows; check the worksheet and row count before confirming the mapping. A selected sheet with at most one data row shows a warning. Mapping confirmation and reconciliation are disabled during loading; a worksheet change requires mapping confirmation again. **Reset** clears sources, worksheets, mappings and results. Restored session sources/mappings show a reminder to re-check A/B/C and worksheets, and require confirmation again. Session recovery is limited to this browser tab and excludes local uploads.
+XLSX files default to the worksheet with the most parsed data rows. A selected sheet with at most one row shows a warning. A worksheet change calls for a fresh mapping confirmation. **Reset** rechecks the current attachments and loads recognizable sources. An unchanged, confirmed session can show a recalculated result on refresh in the same browser tab. Use **Run reconciliation** to save new evidence.
 
 Add an optional **Run annotation** before running, or edit it after completion and click **Save run annotation** to save it to that run with an audit event. Annotation changes do not change comparison evidence signatures. Save before generating a report: existing Confluence reports keep their generated snapshot when reused.

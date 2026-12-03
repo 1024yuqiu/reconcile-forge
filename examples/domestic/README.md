@@ -18,8 +18,8 @@ The CSVs are intentionally not transcoded on disk; Reconcile detects UTF-8 and G
 
 1. Attach `domestic-clean.csv` as table A and `domestic-gbk.csv` (and optionally `domestic-gb18030.csv`) as the comparison tables.
 2. Map the key: `Order ID` ↔ `单号`. Map the amount: `Amount` ↔ `金额` (numeric rule). Map the date: `Date` ↔ `日期`.
-3. Enable **Normalize full-width keys** and **Ignore leading zeros in keys**, so `００１` matches `1`.
-4. Click **Confirm column mapping**, then **Run reconciliation**.
+3. Check **Normalize full-width keys** and **Ignore leading zeros in keys** under **Advanced**, so `００１` matches `1`.
+4. Click **Confirm mapping & run**.
 5. Enable **Include original table layouts** and export XLSX. Original data values, including full-width yuan amounts, are preserved in the Original worksheets. Expected counts: **3 / 0 / 0 / 0 / 0**.
 
 Expected result: all three synthetic rows match. The original evidence stays visible, for example `￥１，２３４．５０元`, `２０２６年１１月１０日`, the quoted `"¥2,000.00元"` and the accounting negative `(￥50.00元)`.
