@@ -8,3 +8,8 @@
 [aria-label="Column mapping suggestions"] select{min-width:7rem;margin-bottom:6px}
 .detected-options{margin:0 0 12px;gap:8px}
 .detected-options button{padding:5px 9px;font-size:12px;border-radius:16px}
+.advanced,.evidence{margin-top:18px}
+.advanced>summary,.evidence>summary{cursor:pointer;font-weight:600}
+.advanced[open]>summary,.evidence[open]>summary{margin-bottom:16px}
+.advanced .source-actions{margin-bottom:16px}
+.evidence>label{margin:0 0 12px}
