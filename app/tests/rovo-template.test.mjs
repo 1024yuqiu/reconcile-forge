@@ -71,3 +71,13 @@ test('Rovo directly reports that JQL templates are unsupported, including with o
   await assert.rejects(rovoRun({ ...request, attachmentIds: '10,20' }, {}), /JQL sources.*not supported in Rovo/i);
   assert.deepEqual(downloads, []);
 });
+
+test('Rovo run and explain normalize a lowercase issue key before the Jira request', async () => {
+  const config = { keys: [['Order ID'], ['Order ID']], fields: [], keyRules: DEFAULT_RULES };
+  state.set('templates:project:CLOSE', [{ name: 'Lowercase key', config, sources: [{ name: 'ledger.csv' }, { id: '20' }] }]);
+  const run = await rovoRun({ issueKey: 'close-1', template: 'Lowercase key' }, {});
+  assert.equal(run.summary.matched, 1);
+  assert.equal((await rovoExplain({ issueKey: 'close-1', runId: run.runId }, {})).runId, run.runId);
+  assert.equal((await rovoExplain({ context: { jira: { issueKey: 'close-1' } }, runId: run.runId }, {})).runId, run.runId);
+  await assert.rejects(rovoRun({ issueKey: '../close-1', template: 'Lowercase key' }, {}), /Enter the source Jira issue key/);
+});

@@ -82,14 +82,17 @@ definitions.loadSource = async ({ context, payload }) => {
   return result;
 };
 export const handler = makeResolver(definitions);
-const validIssueKey = issue => typeof issue === 'string' && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue);
+function sourceIssueKey(input) {
+  const key = typeof input === 'string' ? input.toUpperCase() : '';
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error('Enter the source Jira issue key.');
+  return key;
+}
 function displayCounts(summary, files, base = 0) {
   const labels = categoryLabels(files[base], files.length);
   return Object.fromEntries(Object.entries(summary || {}).map(([status, count]) => [labels[status] || status, count]));
 }
 export async function rovoRun(payload, context) {
-  if (!validIssueKey(payload.issueKey)) throw new Error('Enter the source Jira issue key.');
-  const ctx = { ...context, extension: { issue: { key: payload.issueKey } } };
+  const ctx = { ...context, extension: { issue: { key: sourceIssueKey(payload.issueKey) } } };
   const data = await service.bootstrap(ctx);
   const template = data.templates.find(t => t.name === payload.template);
   if (!template) throw new Error('Saved template not found in this project.');
@@ -124,8 +127,7 @@ export async function rovoRun(payload, context) {
 function rovoContext(payload, context) {
   const issue = payload.issueKey || payload.context?.jira?.issueKey;
   if (issue) {
-    if (!validIssueKey(issue)) throw new Error('Enter the source Jira issue key.');
-    return { ...context, extension: { issue: { key: issue } } };
+    return { ...context, extension: { issue: { key: sourceIssueKey(issue) } } };
   }
   const page = payload.context?.confluence?.contentId;
   if (page) return { ...context, extension: { content: { id: page } } };
