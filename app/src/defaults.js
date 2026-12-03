@@ -1,3 +1,6 @@
+import { DEFAULT_RULES, normalize } from './reconcile.js';
+import { mappingSuggestions, suggestOptions } from './multi.js';
+
 // Default source selection, default issue type and readable exception names.
 // Roles are recognized only from the file name. Anything ambiguous is left for the user.
 export const SOURCE_ROLES = [
@@ -111,8 +114,8 @@ export const manualHint = count => count === 3
 // Session record saved in sessionStorage: sources, the mapping config, the two option checkboxes that are easy to lose
 // (Ignore leading zeros in keys, Aggregate per table) and whether the column mapping was confirmed.
 export const sessionOptions = config => ({ leadingZeros: Boolean(config?.keyRules?.leadingZeros), aggregate: (config?.aggregate || []).map(Boolean) });
-export function sessionRecord({ sources, config, mappingConfirmed, attachments, namedTemplate }) {
-  return { sources, config, options: config ? sessionOptions(config) : null, mappingConfirmed: Boolean(config && mappingConfirmed), attachments, namedTemplate: typeof namedTemplate === 'string' ? namedTemplate : '' };
+export function sessionRecord({ sources, config, mappingConfirmed, attachments, namedTemplate, confirmed }) {
+  return { sources, config, options: config ? sessionOptions(config) : null, mappingConfirmed: Boolean(config && mappingConfirmed), attachments, namedTemplate: typeof namedTemplate === 'string' ? namedTemplate : '', ...(confirmed ? { confirmed } : {}) };
 }
 export const OPTIONS_RECHECK = 'This older session did not store the checkboxes, so "Ignore leading zeros in keys" and "Aggregate" were reset. Please re-check them.';
 
@@ -133,6 +136,36 @@ function fits(config, files) {
   return Array.isArray(config.keys) && config.keys.length === n && config.keys.every((keys, i) => Array.isArray(keys) && keys.every(k => has(i, k)))
     && Array.isArray(config.fields) && config.fields.every(f => Array.isArray(f.columns) && f.columns.length === n && f.columns.every((c, i) => has(i, c)))
     && Array.isArray(config.aggregate) && config.aggregate.length === n && config.keyRules && typeof config.keyRules === 'object';
+}
+
+export function prepareMapping(files, confirmed) {
+  const known = confirmed?.keys?.length ?? 0;
+  if (known >= 2 && known <= files.length && fits(confirmed, files.slice(0, known))) {
+    // Accepted pairs point to specific rows. A correction may have removed one side
+    // or supplied the exact key that the pair was standing in for.
+    let config = confirmed;
+    if (confirmed.acceptedPairs?.length) {
+      const counts = files.slice(0, known).map((file, t) => {
+        const byKey = new Map();
+        for (const row of file.rows) {
+          const key = JSON.stringify(confirmed.keys[t].map(h => normalize(row[h], confirmed.keyRules)));
+          byKey.set(key, (byKey.get(key) || 0) + 1);
+        }
+        return byKey;
+      });
+      const acceptedPairs = confirmed.acceptedPairs.filter(({ table, from, to }) =>
+        counts[confirmed.baseIndex].has(to) && counts[table]?.get(from) === 1 && !counts[table].has(to));
+      if (acceptedPairs.length !== confirmed.acceptedPairs.length) config = { ...confirmed, acceptedPairs };
+    }
+    if (known === files.length) return { config, advice: [], evidence: null, mappingConfirmed: true };
+    const { proposed, advice } = mappingSuggestions(files, config.baseIndex, config);
+    const { aggregate, evidence } = suggestOptions(files, { ...config, ...proposed }, { detectLeadingZeros: false, confirmed: config });
+    return { config: { ...config, ...proposed, aggregate }, advice, evidence, mappingConfirmed: false };
+  }
+  const { proposed, advice } = mappingSuggestions(files);
+  const base = { ...proposed, baseIndex: 0, keyRules: DEFAULT_RULES, acceptedPairs: [] };
+  const { keyRules, aggregate, evidence } = suggestOptions(files, base);
+  return { config: { ...base, keyRules, aggregate }, advice, evidence, mappingConfirmed: false };
 }
 // Template name recorded with a run: only a template the user saved or loaded; the default text in the name box is not one.
 export const recordedTemplateName = namedTemplate => (typeof namedTemplate === 'string' ? namedTemplate.trim() : '');

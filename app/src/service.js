@@ -1,8 +1,25 @@
-import { reconcile } from './reconcile.js';
-import { reconcileTables, exceptionSignature, stableStringify } from './multi.js';
+import { normalize, reconcile } from './reconcile.js';
+import { reconcileTables, exceptionSignature, rawExceptionKey, stableStringify } from './multi.js';
 import { exceptionText } from './defaults.js';
 import { issueDescription, issueSummary, amountsOf, UNSAVED_TEMPLATE } from './describe.js';
 export const MAX_SAVED_EXCEPTIONS = 200;
+
+const legacyCore = ({ review, amounts, rawKey, ...row }) => row;
+function legacyEvidence(rows, grouped, count) {
+  if (!grouped) return legacyCore(rows[0]);
+  return { key: 'grouped', label: `${count} exceptions`, status: 'grouped', diffs: stableStringify(rows.map(legacyCore)).slice(0, 12000) };
+}
+function discrepancy(row, key) {
+  let differences;
+  try {
+    // Field names identify the compared value even when a source column is remapped.
+    differences = JSON.parse(row.diffs).map(({ field, type, table, a, b }) =>
+      stableStringify([field, type, table, a, b])).sort();
+  } catch { differences = row.diffs; } // A legacy run can contain a truncated JSON string.
+  return stableStringify([key, row.status, row.counts, differences, (row.amounts || []).map(amount => stableStringify(amount)).sort()]);
+}
+const discrepancySet = (rows, keyOf) => stableStringify(rows.map(row => discrepancy(row, keyOf(row))).sort());
+const rawKeyOf = row => row.rawKey ? JSON.stringify(row.rawKey) : row.key;
 
 export function createService({ store, jira, confluence, loadAttachment, uuid, digest, now }) {
   async function scope(context) {
@@ -51,7 +68,11 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
   async function reconcileLinked(s, record, verified) {
     const refs = await store.get(linksKey(record)) || [], identity = configIdentity(record);
     const tracked = refs.filter(r => r.configIdentity === identity);
-    if (!record.config || !tracked.length) return { readyToClose: [], trackedIssueCount: 0 };
+    const resolution = {
+      readyToClose: [], trackedIssueCount: refs.length,
+      ...(tracked.length !== refs.length ? { resolutionWarning: 'Some linked issues were created with different settings. To verify them, run again with the original settings or load the template used to create them.' } : {})
+    };
+    if (!record.config || !tracked.length) return resolution;
     // A compact Worker summary cannot establish that a particular key now matches.
     // Re-read authorized attachments and recompute on Forge before posting any comment.
     const current = verified || reconcileTables(await Promise.all(record.sources.map(input => source(s, input))), record.config);
@@ -67,7 +88,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
       readyToClose.push({ issue: ref.issue, evidenceRunId: ref.resolvedRunId });
     }
     await store.set(linksKey(record), refs);
-    return { readyToClose, trackedIssueCount: tracked.length };
+    return { ...resolution, readyToClose };
   }
   async function run(context, payload) {
     const s = await scope(context);
@@ -85,7 +106,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     const reviews = templateName ? await store.get(reviewNamespace) || [] : [];
     if (result.version === 3) result.results = result.results.map(r => { const signature = digest(stableStringify([payload.config, exceptionSignature(r)])); return { ...r, signature, review: reviews.find(v => v.signature === signature) || null }; });
     const exceptions = result.results.filter(r => r.status !== 'matched');
-    const record = { id: uuid(), when: now(), who: s.accountId, source: s, files: files.map(f => f.name), sources: payload.sources, rules: payload.rules || payload.config, mappings: payload.mappings || payload.config.keys, config: payload.config, templateName, reviewNamespace, baseIndex: result.baseIndex ?? 0, summary: result.summary, inputRows: result.inputRows, exceptions: exceptions.slice(0, MAX_SAVED_EXCEPTIONS).map(r => ({ id: r.id, key: r.key, label: r.label.slice(0, 200), status: r.status, diffs: JSON.stringify(r.diffs).slice(0, 2000), counts: r.counts, amounts: amountsOf(r, payload.config), ...(r.signature ? { signature: r.signature, review: r.review, pass: r.pass } : {}) })), exceptionCount: result.version === 3 ? Object.entries(result.summary).filter(([s]) => s !== 'matched').reduce((n, [, v]) => n + v, 0) : exceptions.length };
+    const record = { id: uuid(), when: now(), who: s.accountId, source: s, files: files.map(f => f.name), sources: payload.sources, rules: payload.rules || payload.config, mappings: payload.mappings || payload.config.keys, config: payload.config, templateName, reviewNamespace, baseIndex: result.baseIndex ?? 0, summary: result.summary, inputRows: result.inputRows, exceptions: exceptions.slice(0, MAX_SAVED_EXCEPTIONS).map(r => ({ id: r.id, key: r.key, label: r.label.slice(0, 200), status: r.status, diffs: JSON.stringify(r.diffs).slice(0, 2000), counts: r.counts, amounts: amountsOf(r, payload.config), rawKey: rawExceptionKey(r, payload.config, result.baseIndex), ...(r.signature ? { signature: r.signature, review: r.review, pass: r.pass } : {}) })), exceptionCount: result.version === 3 ? Object.entries(result.summary).filter(([s]) => s !== 'matched').reduce((n, [, v]) => n + v, 0) : exceptions.length };
     record.templateVersion = digest(stableStringify([record.templateName, record.rules, record.mappings]));
     record.note = note;
     record.audit = [{ event: 'run', when: record.when, who: record.who, templateVersion: record.templateVersion, note }];
@@ -130,6 +151,24 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     await appendAudit(record, { event: 'review', who: context.accountId, exceptionId: row.id, key: row.label, status: review.status, note: review.note });
     return review;
   }
+  async function recentRuns(record) {
+    const history = await store.get(`history:${record.source.kind}:${record.source.id}`) || [];
+    return (await Promise.all(history.filter(run => run.id !== record.id).map(run => store.get(`run:${run.id}`)))).filter(Boolean);
+  }
+
+  function previouslyConfirmedRows(record, project, issueType, grouped) {
+    return (record.audit || []).filter(event => event.event === 'issue-confirmation'
+      && event.project === project && String(event.issueType) === issueType && event.grouped === grouped)
+      .flatMap(event => {
+        const rows = (event.selectedIds || []).map(id => record.exceptions.find(row => row.id === id)).filter(Boolean);
+        // When the old two-table path grouped an entire run, its label used all saved exceptions.
+        // Include that variant as well as the explicit selection used by the panel and Rovo.
+        return grouped
+          ? [{ rows, count: rows.length }, { rows: record.exceptions, count: record.exceptionCount }]
+          : rows.map(row => ({ rows: [row], count: 1 }));
+      });
+  }
+
   async function createIssues(context, payload) {
     const record = await savedRun(context, payload.runId);
     if (record.config && payload.selectedIds === undefined) throw new Error('Select specific exceptions and confirm before creating issues.');
@@ -153,35 +192,86 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
       issueType = String(matches[0].id);
     }
     await appendAudit(record, { event: 'issue-confirmation', who: context.accountId, confirmed: payload.confirmed === true, project: payload.project, issueType, grouped: Boolean(payload.grouped), selectedIds: selected.map(r => r.id), selected: selected.map(r => ({ id: r.id, key: r.label })) });
-    // The dedupe hash covers the exception content only; display-only fields (amounts) are left out so existing issues keep being recognised.
-    const core = ({ review, amounts, ...row }) => row;
+    const grouped = Boolean(payload.grouped);
     const groupedRows = payload.selectedIds ? selected : record.exceptions;
-    const rows = payload.grouped ? [{ key: 'grouped', label: `${payload.selectedIds ? selected.length : record.exceptionCount} exceptions`, status: 'grouped', diffs: stableStringify(groupedRows.map(core)).slice(0, 12000) }] : selected;
-    const created = [], reused = [];
-    for (const row of rows) {
-      // Stable across reruns, scoped to source, target, rule set and exception content.
-      const evidence = core(row);
-      const hash = digest(stableStringify([record.source.kind, record.source.id, payload.project, issueType, payload.parent || '', record.rules, record.mappings, evidence]));
-      const label = `reconcile-${hash}`;
+    const batches = grouped ? [groupedRows] : selected.map(row => [row]);
+    const scopeKey = [record.source.kind, record.source.id, payload.project, issueType, payload.parent || ''];
+    const legacyHash = (run, rows, count) => digest(stableStringify([...scopeKey, run.rules, run.mappings, legacyEvidence(rows, grouped, count)]));
+    const discrepancyHash = (run, rows, count) => digest(stableStringify([
+      'discrepancy-v1', ...scopeKey, grouped, count, run.baseIndex ?? 0, discrepancySet(rows, rawKeyOf)
+    ]));
+    const trackingFor = (issue, run, rows) => ({ issue, keys: rows.map(row => row.key), configIdentity: configIdentity(run), when: now() });
+    async function find(hash) {
       const cached = await store.get(`dedupe:${hash}`);
-      if (cached) { await jira('issue', { key: cached.issue }); if (cached.tracking) await trackIssue(record, cached.tracking); reused.push(cached.issue); continue; }
-      const existing = await jira('findException', { label, project: payload.project });
+      if (cached) { await jira('issue', { key: cached.issue }); return cached; }
+      const issue = await jira('findException', { label: `reconcile-${hash}`, project: payload.project });
+      return issue ? { issue } : null;
+    }
+    let priorRuns;
+    const created = [], reused = [];
+    for (const rows of batches) {
+      const row = rows[0];
+      const count = grouped && !payload.selectedIds ? record.exceptionCount : rows.length;
+      const hash = discrepancyHash(record, rows, count);
+      const label = `reconcile-${hash}`;
+      let existing = await find(hash) || await find(legacyHash(record, rows, count));
+      let trackedRun = record, trackedRows = rows;
+      if (!existing) {
+        priorRuns ??= await recentRuns(record);
+        const checked = new Set();
+        for (const prior of priorRuns) {
+          if ((prior.baseIndex ?? 0) !== (record.baseIndex ?? 0)) continue;
+          const rules = prior.config?.keyRules ?? prior.rules;
+          const previousKey = item => item.rawKey ? JSON.stringify(item.rawKey.map(part => normalize(part, rules))) : item.key;
+          // A prior normalizer must not merge distinct exceptions in the current run.
+          if (rows.some(row => record.exceptions.some(other => other !== row && previousKey(other) === previousKey(row)))) continue;
+          const candidates = [discrepancySet(rows, item => item.key), discrepancySet(rows, previousKey)];
+          for (const batch of previouslyConfirmedRows(prior, payload.project, issueType, grouped)) {
+            if (batch.count !== count || !candidates.includes(discrepancySet(batch.rows, item => item.key))) continue;
+            for (const candidate of [discrepancyHash(prior, batch.rows, batch.count), legacyHash(prior, batch.rows, batch.count)]) {
+              if (checked.has(candidate) || candidate === hash) continue;
+              checked.add(candidate);
+              existing = await find(candidate);
+              if (existing) break;
+            }
+            if (existing) { trackedRun = prior; trackedRows = batch.rows; break; }
+          }
+          if (existing) break;
+        }
+      }
       if (existing) {
-        const tracking = { issue: existing, keys: (payload.grouped ? selected : [row]).map(r => r.key), configIdentity: configIdentity(record), when: now() };
-        await store.set(`dedupe:${hash}`, { issue: existing, runId: record.id, tracking });
+        const tracking = existing.tracking || trackingFor(existing.issue, trackedRun, trackedRows);
+        await store.set(`dedupe:${hash}`, { issue: existing.issue, runId: trackedRun.id, tracking });
         await trackIssue(record, tracking);
-        reused.push(existing); continue;
+        reused.push(existing.issue); continue;
       }
       const fields = { project: { key: payload.project }, issuetype: { id: issueType }, summary: issueSummary({ rows: groupedRows, row, grouped: payload.grouped, record }), labels: ['reconcile', label], description: issueDescription({ record, rows: payload.grouped ? groupedRows : [row], grouped: payload.grouped }) };
       if (payload.parent) { if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(payload.parent)) throw new Error('Invalid parent issue key.'); fields.parent = { key: payload.parent }; }
+      // Reserve the discrepancy across concurrent panel and Rovo requests. A TTL
+      // gives Jira time to index the label if creation succeeds before KVS fails.
+      const reservation = `dedupe-lock:${hash}`, receipt = `dedupe:${hash}`;
+      try {
+        await store.set(reservation, true, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 5, unit: 'MINUTES' } });
+      } catch (error) {
+        if (await store.get(reservation)) throw new Error('An issue is already being created for this difference. Retry shortly.');
+        throw error;
+      }
+      const completed = await store.get(receipt);
+      if (completed) {
+        await store.delete(reservation);
+        await jira('issue', { key: completed.issue });
+        await trackIssue(record, completed.tracking);
+        reused.push(completed.issue); continue;
+      }
       const issue = await jira('create', { fields });
-      const tracking = { issue: issue.key, keys: (payload.grouped ? selected : [row]).map(r => r.key), configIdentity: configIdentity(record), when: now() };
-      await store.set(`dedupe:${hash}`, { issue: issue.key, runId: record.id, tracking });
+      const tracking = trackingFor(issue.key, record, rows);
+      await store.set(receipt, { issue: issue.key, runId: record.id, tracking });
+      await store.delete(reservation);
       await trackIssue(record, tracking);
       created.push(issue.key);
     }
     await appendAudit(record, { event: 'issue-result', who: context.accountId, created, reused });
-    return { created, reused, nextOffset: payload.grouped ? record.exceptions.length : offset + rows.length, savedExceptions: record.exceptions.length, totalExceptions: record.exceptionCount, selectedExceptions: selected.map(r => ({ id: r.id, key: r.label, text: exceptionText({ id: r.id, label: r.label }) })) };
+    return { created, reused, nextOffset: grouped ? record.exceptions.length : offset + batches.length, savedExceptions: record.exceptions.length, totalExceptions: record.exceptionCount, selectedExceptions: selected.map(r => ({ id: r.id, key: r.label, text: exceptionText({ id: r.id, label: r.label }) })) };
   }
   async function annotateRun(context, payload) {
     const record = await savedRun(context, payload.runId);

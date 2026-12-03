@@ -21,8 +21,9 @@ export function suggestFields(files, baseIndex = 0) {
   return { keys, fields };
 }
 
-export function mappingSuggestions(files, baseIndex = 0) {
-  const proposed = suggestFields(files, baseIndex), advice = [];
+export function mappingSuggestions(files, baseIndex = 0, confirmed) {
+  const proposed = confirmed ? { keys: confirmed.keys, fields: confirmed.fields } : suggestFields(files, baseIndex);
+  const advice = [], known = confirmed?.keys.length ?? 0;
   const samples = (file, header) => file.rows.slice(0, 20).map(row => row[header]).filter(v => v !== '' && v !== null && v !== undefined);
   const sampleType = values => {
     if (!values.length) return 'text';
@@ -44,12 +45,12 @@ export function mappingSuggestions(files, baseIndex = 0) {
     advice.push({ table, target, fieldId, ...best, confidence, ...(ambiguous ? { reason: 'Several columns have similar evidence; choose manually' } : {}) });
     return confidence === 'Low' ? '' : best.source;
   }
-  const key = proposed.keys[baseIndex][0];
-  proposed.keys = files.map((_, t) => [propose(key, 'key', t, 'Key')]);
+  const keys = proposed.keys[baseIndex];
+  proposed.keys = files.map((_, t) => t < known ? proposed.keys[t] : keys.map(key => propose(key, 'key', t, 'Key')));
   proposed.fields = proposed.fields.map(field => {
     const header = field.columns[baseIndex], kind = semantic(header);
-    const type = kind === 'amount' ? 'number' : kind === 'date' ? 'date' : sampleType(samples(files[baseIndex], header));
-    return { ...field, type, columns: files.map((_, t) => propose(header, type, t, field.name, field.id)) };
+    const type = confirmed ? field.type : kind === 'amount' ? 'number' : kind === 'date' ? 'date' : sampleType(samples(files[baseIndex], header));
+    return { ...field, type, columns: files.map((_, t) => t < known ? field.columns[t] : type === 'ignore' ? '' : propose(header, type, t, field.name, field.id)) };
   });
   return { proposed, advice };
 }
@@ -69,9 +70,9 @@ export function configuredDate(value, formats) {
   return null;
 }
 
-export function suggestOptions(files, config, { detectLeadingZeros = true } = {}) {
-  const keyRules = { ...config.keyRules, leadingZeros: false };
-  const aggregate = files.map(() => false);
+export function suggestOptions(files, config, { detectLeadingZeros = true, confirmed } = {}) {
+  const keyRules = { ...config.keyRules, leadingZeros: Boolean(confirmed?.keyRules.leadingZeros) };
+  const aggregate = files.map((_, t) => confirmed?.aggregate[t] ?? false);
   const evidence = { leadingZeros: false, aggregate: files.map(() => false) };
   const options = { keyRules, aggregate, evidence };
   if (files.some((file, t) => !config.keys[t]?.length || config.keys[t].some(h => !file.headers.includes(h)))) return options;
@@ -113,6 +114,7 @@ export function suggestOptions(files, config, { detectLeadingZeros = true } = {}
     });
   }
   groups.forEach((group, t) => {
+    if (t < (confirmed?.aggregate.length ?? 0)) return;
     const repeated = [...group].filter(([, rows]) => rows.length > 1);
     // A per-table switch affects every repeated key. Require evidence for each group.
     aggregate[t] = repeated.length > 0 && repeated.every(([key, rows]) => {
@@ -164,7 +166,20 @@ function fieldValue(raw, f, t, location) {
 // Object property order is not evidence; arrays retain table, field and row order.
 // What the panel sends to saveRun: only exceptions, entries cut down to values (own values kept so amounts match the result table).
 export function compactResult(output, limit = 200) {
-  return { ...output, results: output.results.filter(r => r.status !== 'matched').slice(0, limit).map(r => ({ ...r, entries: r.entries.map(e => e ? { values: e.values, components: e.components.map(c => ({ values: c.values })) } : null) })) };
+  return { ...output, results: output.results.filter(r => r.status !== 'matched').slice(0, limit).map(r => ({
+    ...r, rawKey: rawExceptionKey(r, output.config, output.baseIndex),
+    entries: r.entries.map(e => e ? { values: e.values, components: e.components.map(c => ({ values: c.values })) } : null)
+  })) };
+}
+
+export function rawExceptionKey(row, config, base = 0) {
+  if (Array.isArray(row.rawKey) && row.rawKey.length === config?.keys?.[base]?.length
+      && row.rawKey.every(part => typeof part === 'string')) return row.rawKey;
+  if (!row.entries || !config?.keys) return undefined;
+  const table = row.entries[base] ? base : row.entries.findIndex(Boolean);
+  const entry = row.entries[table];
+  if (!entry?.raw || entry.accepted || row.combination) return undefined;
+  return config.keys[table].map(column => String(entry.raw[column] ?? ''));
 }
 
 export function stableStringify(value) {

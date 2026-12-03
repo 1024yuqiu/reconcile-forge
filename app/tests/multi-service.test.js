@@ -118,7 +118,7 @@ for (const grouped of [true, false]) test(`template reload reuses unchanged ${gr
   assert.deepEqual(response, { created: [], reused: ['T-2'], nextOffset: 1, savedExceptions: 1, totalExceptions: 1, selectedExceptions: [{ id: '0', key: '1', text: 'Exception #1 (key 1)' }] });
   assert.equal(f.created.length, 1);
 });
-for (const change of ['amount', 'row', 'rule']) test(`template reload rejects old issue and review when ${change} evidence changes`, async () => {
+for (const change of ['amount', 'row', 'rule']) test(`template reload invalidates review after a ${change} change and reuses an issue only if the discrepancy is unchanged`, async () => {
   const f = fixture(true), first = await workerSave(f, f.payload);
   const request = { project: 'T', issueType: '10001', selectedIds: ['0'], confirmed: true, grouped: true };
   await f.service.reviewException(f.context, { runId: first.id, id: '0', status: 'Ignored', note: 'Old evidence' });
@@ -130,8 +130,16 @@ for (const change of ['amount', 'row', 'rule']) test(`template reload rejects ol
   const next = await workerSave(f, payload);
   assert.notEqual(next.results[0].signature, first.results[0].signature);
   assert.equal(next.results[0].review, null);
-  assert.deepEqual((await f.service.createIssues(f.context, { ...request, runId: next.id })).created, ['T-3']);
-  assert.equal(f.created.length, 2);
+  const response = await f.service.createIssues(f.context, { ...request, runId: next.id });
+  if (change === 'rule') {
+    assert.deepEqual(response.created, []);
+    assert.deepEqual(response.reused, ['T-2']);
+    assert.equal(f.created.length, 1);
+  } else {
+    assert.deepEqual(response.created, ['T-3']);
+    assert.deepEqual(response.reused, []);
+    assert.equal(f.created.length, 2);
+  }
 });
 
 test('resolved exceptions add one evidence comment, repeated balanced runs reuse the receipt without transitions', async () => {

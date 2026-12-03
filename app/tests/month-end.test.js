@@ -45,7 +45,7 @@ test('a bank-only fix verifies the grouped bank task once and leaves the missing
   let choices = ['0', '1', '2'], runSequence = 0;
   const context = { accountId: 'reviewer', extension: { issue: { key: 'CLOSE-12' } } };
   const service = createService({
-    store: { get: async key => state.get(key), set: async (key, value) => state.set(key, value) },
+    store: { get: async key => state.get(key), set: async (key, value) => state.set(key, value), delete: async key => state.delete(key) },
     uuid: () => `run-${++runSequence}`, digest: value => createHash('sha256').update(value).digest('hex'),
     now: () => '2026-10-31T12:00:00.000Z',
     loadAttachment: async (_, attachment) => files[Number(attachment.id)],
