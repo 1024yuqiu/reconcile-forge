@@ -127,7 +127,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     row.review = review;
     if (new TextEncoder().encode(JSON.stringify(record)).byteLength > 180000) throw new Error('Saved-run notes exceed the storage budget. Split the source and rerun.');
     await store.set(record.reviewNamespace, next);
-    await appendAudit(record, { event: 'review', who: context.accountId, exceptionId: row.id, status: review.status, note: review.note });
+    await appendAudit(record, { event: 'review', who: context.accountId, exceptionId: row.id, key: row.label, status: review.status, note: review.note });
     return review;
   }
   async function createIssues(context, payload) {

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { invoke, view, router } from '@forge/bridge';
 import { DEFAULT_RULES, STATUSES } from '../../src/reconcile.js';
 import { mappingSuggestions, suggestOptions, compactResult, PASSES } from '../../src/multi.js';
-import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionText, issueResultText, manualHint, OPTIONS_RECHECK, planStart, restoreSession, sessionRecord } from '../../src/defaults.js';
+import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionNumber, exceptionText, issueResultText, manualHint, OPTIONS_RECHECK, planStart, restoreSession, sessionRecord } from '../../src/defaults.js';
 import { categoryLabels, plural, resultSummaryText, sourceRowText } from '../../src/describe.js';
 import './style.css';
 import { latestPreview } from './preview-state.js';
@@ -37,6 +37,26 @@ function MappingTable({ files, config, advice, onKeyChange, onFieldChange }) {
       </> : <>{columns.join(' + ')} {columns.length === 1 && proposal?.source === columns[0] && proposal.confidence !== 'Low' && <small title={proposal.reason}>{proposal.confidence}</small>}</>}</td>;
     })}</tr>)}</tbody>
   </table></div>;
+}
+const auditActions = {
+  run: 'Run saved', review: 'Exception reviewed', 'issue-confirmation': 'Issue creation confirmed',
+  'issue-result': 'Issue creation result', annotation: 'Annotation saved', 'report-created': 'Report created'
+};
+function AuditTable({ events }) {
+  if (!events.length) return <p>No audit events for this run.</p>;
+  return <div className="table-scroll audit-events"><table aria-label="Audit events"><thead><tr>
+    <th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Evidence</th>
+  </tr></thead><tbody>{events.map((event, i) => <tr key={i} data-event={event.event}>
+    <td><time dateTime={event.when}>{event.when?.replace('T', ' ').replace(/\.\d+Z$|Z$/, '')}</time></td>
+    <td>{event.who || '—'}</td><td>{auditActions[event.event] || event.event}</td>
+    <td>{event.selectedIds && <div>{auditSelectionText(event)}</div>}
+      {event.exceptionId !== undefined && <div>{event.key ? exceptionText({ id: event.exceptionId, label: event.key }) : `Exception #${exceptionNumber(event.exceptionId)}`} · {event.status}</div>}
+      {event.templateVersion && <div>Template version {event.templateVersion}</div>}
+      {event.note && <div>{event.note}</div>}
+      {event.created && <div>{issueResultText(event.created, event.reused, ' · ')}</div>}
+      {event.pageId && <div>Report page {event.pageId}</div>}
+    </td>
+  </tr>)}</tbody></table></div>;
 }
 function App() {
   const [boot, setBoot] = useState(null), [sources, setSources] = useState([{ id: '' }, { id: '' }]), [files, setFiles] = useState([null, null]);
@@ -289,7 +309,7 @@ function App() {
       </div>}
       <details className="card evidence"><summary>Evidence & audit</summary>
         <label className="check"><input type="checkbox" checked={originalLayout} onChange={e => setOriginalLayout(e.target.checked)}/>Include original table layouts</label>
-      {result.id && <div className="card" aria-label="Run audit and report"><h3>Run audit</h3><p>Actor accountId: <code>{result.auditSummary?.who}</code></p><p>Template version: <code>{result.auditSummary?.templateVersion}</code></p><p>Annotation: {result.auditSummary?.note || 'None'}</p><button disabled={busy} onClick={() => action(async () => setAudit(await invoke('auditRun', { runId: result.id })))}>Load audit trail</button>{audit && <div className="audit-events" aria-label="Audit events">{audit.events.map((event, i) => <article className="card" key={i}><h4>{event.event}</h4><p>When: {event.when}</p><p>Actor accountId: {event.who}</p>{event.templateVersion && <p>Template version: {event.templateVersion}</p>}{event.note && <p>Annotation: {event.note}</p>}{event.status && <p>Review: {event.status}</p>}{event.selectedIds && <p>{auditSelectionText(event)}</p>}{event.created && <p>{issueResultText(event.created, event.reused, ' · ')}</p>}{event.pageId && <p>Report page: {event.pageId}</p>}</article>)}</div>}{boot?.scope.kind === 'confluence' && <button disabled={busy} onClick={() => action(async () => { const page = await invoke('createReport', { runId: result.id }); setReport(page); setNotice(`${page.reused ? 'Reused' : 'Created'} Confluence report page ${page.id}.`); })}>Generate Confluence report</button>}{report && <p>{report.reused ? 'Reused' : 'Created'} page <b>{report.id}</b> <button onClick={() => Promise.resolve(router.open(report.url || `/wiki/pages/${report.id}`)).catch(e => setError(e.message))}>Open report</button></p>}</div>}
+      {result.id && <div className="card" aria-label="Run audit and report"><h3>Run audit</h3><p>Actor accountId: <code>{result.auditSummary?.who}</code></p><p>Template version: <code>{result.auditSummary?.templateVersion}</code></p><p>Annotation: {result.auditSummary?.note || 'None'}</p><button disabled={busy} onClick={() => action(async () => setAudit(await invoke('auditRun', { runId: result.id })))}>Load audit trail</button>{audit && <AuditTable events={audit.events}/>}{boot?.scope.kind === 'confluence' && <button disabled={busy} onClick={() => action(async () => { const page = await invoke('createReport', { runId: result.id }); setReport(page); setNotice(`${page.reused ? 'Reused' : 'Created'} Confluence report page ${page.id}.`); })}>Generate Confluence report</button>}{report && <p>{report.reused ? 'Reused' : 'Created'} page <b>{report.id}</b> <button onClick={() => Promise.resolve(router.open(report.url || `/wiki/pages/${report.id}`)).catch(e => setError(e.message))}>Open report</button></p>}</div>}
       {!!result.suggestions.pairs.length && <details className="card suggestions"><summary>Possible matches · {result.suggestions.pairs.length}{result.suggestions.bounded ? ' (bounded search)' : ''}</summary><p>Suggestions never change counts until you accept a pair. Acceptance reruns the comparison and is saved in the current template only if you save it.</p>{result.suggestions.pairs.map((s, i) => <article key={i}><span>{s.baseLabel} ↔ {s.otherLabel} · table {letter(s.table)} · {s.reason}</span><button disabled={busy} onClick={() => action(() => run({ ...config, acceptedPairs: [...config.acceptedPairs, { table: s.table, from: s.from, to: s.to }] }))}>Accept pair {i + 1}</button></article>)}</details>}
       </details>
     </section>}
