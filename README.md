@@ -1,4 +1,4 @@
-# Reconcile v4.2.0 for Jira & Confluence
+# Reconcile v4.2.1 for Jira & Confluence
 
 At month-end, AP teams spend hours matching ledger, bank and invoice exports and then chase differences across email and spreadsheets. Reconcile puts the comparison, Jira tasks and proof of correction on the close ticket.
 
@@ -7,7 +7,7 @@ At month-end, AP teams spend hours matching ledger, bank and invoice exports and
 3. **Create a task** from selected exceptions. The issue records the run, source files and differences.
 4. **Rerun after correcting the exports.** Review the linked evidence on each verified task and close it in Jira.
 
-Start with the 40-key [October month-end example](examples/month-end/README.md) and the [judge installation guide](JUDGE-INSTALL.md). This source package is **4.2.0**. The shared production app and existing v14 video last verified **4.1.6**.
+Start with the 40-key [October month-end example](examples/month-end/README.md) and the [judge installation guide](JUDGE-INSTALL.md). This source package is **4.2.1**. The November 11 fresh-site check and the existing v14 video cover **4.1.6**.
 
 ## Mapping and evidence
 
@@ -85,9 +85,9 @@ Stable property-order serialization binds reviews and dedupe to unchanged rules 
 
 ## Verification
 
-The 4.2.0 local suite covers automatic and manual sources, suggested options, confirm-and-run, session restore, type lookup, XLSX export, the Confluence macro and the Rovo adapters. The month-end fixture checks 36 matches, two mismatches, one missing invoice and one duplicate before correction, and 40 matches after all corrections. [Expected results](examples/month-end/expected.json)
+The 4.2.1 local suite covers automatic and manual sources, suggested options, confirm-and-run, session restore, type lookup, XLSX export, the Confluence macro and the Rovo adapters. The month-end fixture checks 36 matches, two mismatches, one missing invoice and one duplicate before correction, and 40 matches after all corrections. [Expected results](examples/month-end/expected.json)
 
-On November 11, 2026, a fresh Atlassian account and free Jira site installed production 4.1.6 with the sharing link. Checks covered A/B/C selection, sample counts, grouped creation and reuse, export, refresh and a saved-template Rovo run. The [published v14 video](https://youtu.be/dBggPDcc7wk) shows 4.1.6 and earlier development captures plus recorded Rovo conversations. The 4.2.0 live Jira, Confluence and Rovo checks follow deployment.
+On November 11, 2026, a fresh Atlassian account and free Jira site installed production 4.1.6 with the sharing link. Checks covered A/B/C selection, sample counts, grouped creation and reuse, export, refresh and a saved-template Rovo run. The [published v14 video](https://youtu.be/dBggPDcc7wk) shows 4.1.6 and earlier development captures plus recorded Rovo conversations. The 4.2.1 live Jira, Confluence and Rovo checks follow deployment.
 
 ## Limits
 
@@ -117,6 +117,8 @@ All values are development measurements on three identical, narrow synthetic tab
 [MIT](LICENSE), Copyright (c) 2026 Chuzheng Xia. ExcelJS, Papa Parse and React use permissive licenses. [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) preserves direct/transitive notices and tooling licenses; [LICENSING-REVIEW.md](LICENSING-REVIEW.md) explains the unzipper override and optional bundler dependency. The dependency license gate remains unchanged: unknown and non-allowlisted declarations fail. Passing it is not a full security audit.
 
 ## Changelog and historical acceptance
+
+**4.2.1** keeps confirmed rerun settings for compatible attachments, warns when linked issues used different settings and reuses issues for unchanged discrepancies. Rovo also accepts attached IDs from older templates and recognizes localized Task names.
 
 **4.2.0** adds assisted defaults, a single mapping confirmation, simplified Jira and Confluence panels, month-end example exports, links to verified tasks, an audit table and filename-based Rovo runs.
 
