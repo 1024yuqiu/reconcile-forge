@@ -307,7 +307,7 @@ function App() {
         </div>
         {issueTypesMessage && <p role="status">{issueTypesMessage}</p>}
         <button className="primary" disabled={busy || !issueType || !project || !selected.length || (isSubtask && !parent)} onClick={() => { setCreateResult(''); setConfirm(true); }}>
-          {grouped ? 'Create 1 task' : `Create ${selected.length} tasks`} for {plural(selected.length, 'exception')}
+          Create {plural(grouped ? 1 : selected.length, 'issue')} for {plural(selected.length, 'exception')}
         </button>
         {createResult && <span className="alert inline-result" role="status" aria-label="Issue creation result">
           {[...createResult.created.map(key => ({ key, action: 'Created' })), ...createResult.reused.map(key => ({ key, action: 'Reused' }))].map(({ key, action }, i) =>

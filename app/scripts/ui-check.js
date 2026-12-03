@@ -37,6 +37,11 @@ try {
   for (const width of [1440, 375]) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, acceptDownloads: true });
     const page = await context.newPage(); page.setDefaultTimeout(20000); page.on('pageerror', e => errors.push(e.message));
+    await page.route(/\/mock-bridge\.js(?:\?.*)?$/, async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("{ id: '10001', name: 'Task' }", "{ id: '10001', name: 'Task' }, { id: '10002', name: 'Bug' }");
+      await route.fulfill({ response, body });
+    });
     await page.goto('http://127.0.0.1:4178/');
     await button(page, /^(Confirm mapping & run|Run reconciliation)$/).click();
     await page.locator('.metric strong').first().waitFor();
@@ -47,10 +52,12 @@ try {
     assert.equal(await page.locator('tbody .diff-cell').count(), 2);
     await page.getByLabel('Select exception ap-0001', { exact: true }).check();
     assert.equal(await page.getByLabel('Issue type', { exact: true }).inputValue(), '10001');
-    await button(page, 'Create 1 task for 1 exception').click();
+    await page.getByLabel('Issue type', { exact: true }).selectOption('10002');
+    await button(page, 'Create 1 issue for 1 exception').click();
     assert.match(await page.getByRole('region', { name: 'Confirm issue creation' }).innerText(), /one grouped issue for Exception \#\d+ \(key ap-0001\) in/);
+    assert.match(await page.getByRole('region', { name: 'Confirm issue creation' }).innerText(), /type Bug \(10002\)/);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    evidence.push({ width, twoTableCounts: [270, 18, 10, 10, 1], defaultRunClicks: 1, specificSelectionConfirmation: true });
+    evidence.push({ width, twoTableCounts: [270, 18, 10, 10, 1], defaultRunClicks: 1, specificSelectionConfirmation: true, bugUsesNeutralCreateLabel: true });
     await page.goto('http://127.0.0.1:4178/?three-tables');
     await button(page, 'Confirm mapping & run').waitFor();
     assert.deepEqual(await Promise.all(['A', 'B', 'C'].map(letter => page.getByLabel(`Source ${letter}`, { exact: true }).inputValue())), ['0', '1', '2']);

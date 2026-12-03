@@ -46,7 +46,7 @@ try {
   const select = noTask.locator('select', { has: noTask.locator('option', { hasText: 'Choose an issue type' }) });
   assert.equal(await select.inputValue(), '');
   await noTask.getByText(typeHint, { exact: true }).waitFor();
-  const create = noTask.getByRole('button', { name: /^Create 1 task for/ });
+  const create = noTask.getByRole('button', { name: /^Create 1 issue for/ });
   await noTask.getByLabel('Select exception 3', { exact: true }).check();
   assert.equal(await create.isDisabled(), true);
   const parent = noTask.getByLabel('Parent key (for sub-tasks)', { exact: true });

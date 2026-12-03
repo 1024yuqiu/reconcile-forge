@@ -95,19 +95,19 @@ try {
   const boxes = create.getByRole('checkbox', { name: /^Select exception / });
   await create.getByRole('checkbox', { name: 'Select exception 3', exact: true }).check();
   const region = create.getByRole('region', { name: 'Confirm issue creation' });
-  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
+  await button(create, /^Create \d+ issues? for \d+ exceptions?$/).click();
   assert.match(await region.locator('p').innerText(), /^Create one grouped issue for Exception #3 \(key 3\) in \S+, type Task \(10001\)\?$/);
   let other = null;
   for (const box of await boxes.all()) if (!(await box.isChecked())) { other = box; break; }
   await other.check();
-  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
+  await button(create, /^Create \d+ issues? for \d+ exceptions?$/).click();
   assert.match(await region.locator('p').innerText(), /^Create one grouped issue for 2 exceptions: #\d+ \(key [^)]+\), #\d+ \(key [^)]+\) in \S+, type Task \(10001\)\?$/);
   await create.getByLabel('Group selected exceptions', { exact: true }).uncheck();
-  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click();
+  await button(create, /^Create \d+ issues? for \d+ exceptions?$/).click();
   assert.match(await region.locator('p').innerText(), /^Create 2 separate issues for 2 exceptions: .* type Task \(10001\)\?$/);
   await create.getByLabel('Group selected exceptions', { exact: true }).check();
   await other.uncheck();
-  await button(create, /^Create \d+ tasks? for \d+ exceptions?$/).click(); await button(create, 'Confirm creation').click(); await idle(create);
+  await button(create, /^Create \d+ issues? for \d+ exceptions?$/).click(); await button(create, 'Confirm creation').click(); await idle(create);
   const inline = create.getByRole('status', { name: 'Issue creation result' });
   const text = await inline.innerText();
   assert.match(text, /^(Created|Reused) Issue: \S+$/);

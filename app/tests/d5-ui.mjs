@@ -47,7 +47,7 @@ try {
         await box.check();
         if ((await page.locator('.exceptions p').first().innerText()).startsWith('3 selected')) break;
       }
-      await button(/^Create \d+ tasks? for \d+ exceptions?$/).click(); await button('Confirm creation').click(); await settle();
+      await button(/^Create \d+ issues? for \d+ exceptions?$/).click(); await button('Confirm creation').click(); await settle();
       await button('Load audit trail').click(); await settle();
       const event = page.locator('[data-event="issue-confirmation"]').last();
       assert.match(await event.innerText(), new RegExp(`Selected exceptions: ${count} · Exception #\\d+ \\(key [^)]+\\)`));
