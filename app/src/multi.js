@@ -2,7 +2,7 @@ import { amountInCents, dateInDays, normalize, DEFAULT_RULES, MAX_ROWS } from '.
 
 export const PASSES = ['Exact key', 'Key + tolerance', 'Aggregated', 'Possible match'];
 export const SYNONYMS = {
-  key: ['orderid', 'order', 'reference', 'invoice', 'invoiceid', '订单号', '订单编号', '订单', '单号', '单据号', '交易号', '编号', 'id'],
+  key: ['orderid', 'order', 'reference', 'ref', 'invoice', 'invoiceid', '订单号', '订单编号', '订单', '单号', '单据号', '交易号', '编号', 'id'],
   amount: ['amount', 'amt', 'total', '金额', '实收', '实付', '收款金额', '支付金额'],
   date: ['date', 'paymentdate', '日期', '时间', '交易日期'],
   customer: ['customer', 'client', '客户', '客户名称', '客户名'],
@@ -67,6 +67,66 @@ export function configuredDate(value, formats) {
     }
   }
   return null;
+}
+
+export function suggestOptions(files, config) {
+  const keyRules = { ...config.keyRules, leadingZeros: false };
+  const aggregate = files.map(() => false);
+  const evidence = { leadingZeros: false, aggregate: files.map(() => false) };
+  const options = { keyRules, aggregate, evidence };
+  if (files.some((file, t) => !config.keys[t]?.length || config.keys[t].some(h => !file.headers.includes(h)))) return options;
+
+  const index = rules => files.map((file, t) => {
+    const groups = new Map();
+    for (const row of file.rows) {
+      const parts = config.keys[t].map(h => normalize(row[h], rules));
+      if (parts.some(p => !p)) continue;
+      const key = JSON.stringify(parts);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    return groups;
+  });
+  const base = config.baseIndex ?? 0;
+  const overlap = groups => groups.map(group => [...groups[base].keys()].filter(key => group.has(key)).length);
+  const original = index(keyRules), normalized = index({ ...keyRules, leadingZeros: true });
+  const before = overlap(original), after = overlap(normalized);
+  // Keep identifiers distinct within each file and require a strict comparison gain.
+  if (normalized.every((group, t) => group.size === original[t].size)
+      && after.every((n, t) => n >= before[t]) && after.some((n, t) => n > before[t])) {
+    keyRules.leadingZeros = true;
+    evidence.leadingZeros = true;
+  }
+
+  const fields = config.fields.filter(f => f.type !== 'ignore');
+  const numbers = fields.filter(f => f.type === 'number');
+  if (!numbers.length || fields.some(f => files.some((file, t) => !file.headers.includes(f.columns[t])))) return options;
+  const groups = keyRules.leadingZeros ? normalized : original;
+  function matchesTotal(rows, t, other, u) {
+    return numbers.every(f => {
+      const cents = rows.map(row => amountInCents(row[f.columns[t]]));
+      const total = cents.reduce((sum, n) => sum + n, 0);
+      return cents.every(Number.isSafeInteger) && Number.isSafeInteger(total) && total === amountInCents(other[f.columns[u]]);
+    });
+  }
+  groups.forEach((group, t) => {
+    const repeated = [...group].filter(([, rows]) => rows.length > 1);
+    // A per-table switch affects every repeated key. Require evidence for each group.
+    aggregate[t] = repeated.length > 0 && repeated.every(([key, rows]) => {
+      const consistent = fields.filter(f => f.type !== 'number').every(f => {
+        const values = rows.map(row => {
+          try { return fieldValue(row, f, t, files[t].name); } catch { return null; }
+        });
+        return values.every(value => value !== null && value === values[0]);
+      });
+      if (!consistent) return false;
+      const peers = (t === base ? groups.map((_, i) => i).filter(i => i !== base) : [base])
+        .filter(i => groups[i].get(key)?.length === 1);
+      return peers.length > 0 && peers.every(i => matchesTotal(rows, t, groups[i].get(key)[0], i));
+    });
+    evidence.aggregate[t] = aggregate[t];
+  });
+  return options;
 }
 
 export function validateConfig(files, input) {

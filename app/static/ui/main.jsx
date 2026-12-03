@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke, view, router } from '@forge/bridge';
 import { DEFAULT_RULES, STATUSES } from '../../src/reconcile.js';
-import { mappingSuggestions, compactResult, PASSES } from '../../src/multi.js';
+import { mappingSuggestions, suggestOptions, compactResult, PASSES } from '../../src/multi.js';
 import { ATTACHMENTS_CHANGED, RESTORED_RESULT_NOTICE, attachmentSnapshot, recordedTemplateName, shouldAutoRun, auditSelectionText, confirmCreateText, defaultIssueType, exceptionText, issueResultText, manualHint, OPTIONS_RECHECK, planStart, restoreSession, sessionRecord } from '../../src/defaults.js';
 import './style.css';
 import { latestPreview } from './preview-state.js';
@@ -31,6 +31,7 @@ function App() {
   const [hideReviewed, setHideReviewed] = useState(false), [reviewId, setReviewId] = useState(''), [reviewStatus, setReviewStatus] = useState('Explained'), [reviewNote, setReviewNote] = useState('');
   const [originalLayout, setOriginalLayout] = useState(false), [statementView, setStatementView] = useState(false);
   const [mappingAdvice, setMappingAdvice] = useState([]), [mappingConfirmed, setMappingConfirmed] = useState(false);
+  const [detectedOptions, setDetectedOptions] = useState(null);
   const [issueTypes, setIssueTypes] = useState([]);
   const [runNote, setRunNote] = useState(''), [audit, setAudit] = useState(null), [reportPageId, setReportPageId] = useState(''), [report, setReport] = useState(null);
   const working = useRef(false), sessionKey = useRef(null);
@@ -40,7 +41,13 @@ function App() {
   const previewRequests = useRef(latestPreview());
   async function action(fn) { if (working.current) return; working.current = true; setBusy(true); setError(''); setNotice(''); try { await fn(); } catch (e) { setError(e.message); } finally { working.current = false; setBusy(false); } }
   function invalidate() { setResult(null); setSelected([]); setConfirm(false); setCreateResult(''); setReviewId(''); setAudit(null); setReport(null); }
-  function initialConfig(next) { const suggestions = mappingSuggestions(next); setMappingAdvice(suggestions.advice); setMappingConfirmed(false); return { ...suggestions.proposed, baseIndex: 0, keyRules: { ...DEFAULT_RULES, leadingZeros: false }, aggregate: next.map(() => false), acceptedPairs: [] }; }
+  function initialConfig(next) {
+    const suggestions = mappingSuggestions(next);
+    const proposed = { ...suggestions.proposed, baseIndex: 0, keyRules: DEFAULT_RULES, acceptedPairs: [] };
+    const { keyRules, aggregate, evidence } = suggestOptions(next, proposed);
+    setMappingAdvice(suggestions.advice); setMappingConfirmed(false); setDetectedOptions(evidence);
+    return { ...proposed, keyRules, aggregate };
+  }
   async function load(nextSources) {
     const request = previewRequests.current.begin();
     setPreviewLoading(true); setMappingConfirmed(false); setNamedTemplate(''); invalidate();
@@ -67,7 +74,7 @@ function App() {
       if (plan.mode === 'session' && loaded) {
         // Put back the mapping, the two option checkboxes and the confirmed state, so Run works right after a refresh.
         const back = restoreSession(previous, loaded, initialConfig(loaded));
-        if (back.config) { setNamedTemplate(recordedTemplateName(previous?.namedTemplate)); setConfig(back.config); setMappingConfirmed(back.mappingConfirmed); setOptionsReset(back.optionsReset); }
+        if (back.config) { setNamedTemplate(recordedTemplateName(previous?.namedTemplate)); setConfig(back.config); setMappingConfirmed(back.mappingConfirmed); setOptionsReset(back.optionsReset); setDetectedOptions(null); }
         // Mapping confirmed and nothing changed since: show the result again without a click. Computed only, nothing is saved.
         if (shouldAutoRun(plan, back, loaded)) {
           try {
@@ -107,7 +114,7 @@ function App() {
     await startFrom(planStart(data.attachments, null), null);
   }); }
   function changeSource(i, value) { setSources(s => s.map((v, j) => i === j ? value : v)); setFiles(f => f.map((v, j) => i === j ? null : v)); invalidate(); }
-  function changeConfig(next) { setConfig(next); setMappingConfirmed(false); invalidate(); }
+  function changeConfig(next) { setConfig(next); setMappingConfirmed(false); setDetectedOptions(null); invalidate(); }
   function updateField(id, patch) { changeConfig({ ...config, fields: config.fields.map(f => f.id === id ? { ...f, ...patch } : f) }); }
   async function run(nextConfig = config) {
     if (!files.every(f => f?.rows.length) || !config) throw new Error('Reload the sources before running.');
@@ -137,7 +144,7 @@ function App() {
       (t.mappings[0].compare || []).forEach((h, i) => fields.push({ id: `text-${i}`, name: h, type: 'text', columns: t.mappings.map(m => m.compare[i]), ...t.rules }));
       setConfig({ ...initialConfig(files), keys: t.mappings.map(m => m.keys), fields, keyRules: t.rules });
     }
-    setTemplateName(t.name); setNamedTemplate(t.name); setMappingConfirmed(true); invalidate();
+    setTemplateName(t.name); setNamedTemplate(t.name); setMappingConfirmed(true); setDetectedOptions(null); invalidate();
   }
   const filtered = result?.results.filter(r => (filter === 'all' || r.status === filter) && (!hideReviewed || !r.review) && (!statementView || r.pairs.some(p => ['only-a', 'only-b'].includes(p.status))) && JSON.stringify(r).toLowerCase().includes(search.toLowerCase())) || [];
   const savedIds = new Set(result?.results.filter(r => r.signature).map(r => r.id));
@@ -162,6 +169,7 @@ function App() {
     </div>)}</div>
     <div className="source-actions"><button disabled={busy} onClick={reset}>Reset</button><button disabled={busy || sources.some(s => !s.local && s.kind !== 'jql' && !s.id)} onClick={() => action(() => { setRestored(''); return load(sources); })}>Load selected sources</button><button disabled={busy || sources.length === 5} onClick={() => { setConfig(null); setMappingConfirmed(false); setSources(s => [...s, { id: '' }]); setFiles(f => [...f, null]); invalidate(); }}>Add table</button><span className="hint">2–5 CSV / XLSX tables · Attached file limit 2 MB</span></div>{restored && <div className="alert" role="status">{restored === 'session' ? 'Restored from your last session. Please re-check sources and worksheets, or click Reset.' : restored === 'manual' ? manualHint(boot?.attachments.length) : "Sources were auto-selected from this issue's attachments. Please re-check sources and worksheets, or click Reset."}</div>}{restored === 'session' && optionsReset && <div className="alert" role="status">{OPTIONS_RECHECK}</div>}{attachmentsChanged && <div className="alert" role="status">{ATTACHMENTS_CHANGED}</div>}</>}</section>
     {files.every(Boolean) && config && <section className="card mapping"><fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><h2><span className="step">2</span> Map columns & set rules</h2>
+      {detectedOptions && <div className="rules detected-options">{detectedOptions.leadingZeros && config.keyRules.leadingZeros && <button type="button" onClick={() => { setConfig({ ...config, keyRules: { ...config.keyRules, leadingZeros: false } }); setDetectedOptions({ ...detectedOptions, leadingZeros: false }); setMappingConfirmed(false); invalidate(); }}>Leading zeros ignored to match more keys ×</button>}{detectedOptions.aggregate.map((detected, t) => detected && config.aggregate[t] && <button type="button" key={t} onClick={() => { setConfig({ ...config, aggregate: config.aggregate.map((value, i) => i === t ? false : value) }); setMappingConfirmed(false); invalidate(); }}>{files[t].name}: repeated keys sum to matching amounts ×</button>)}</div>}
       <div className="template"><label>Project / space template<select aria-label="Saved template" disabled={busy} value="" onChange={e => { const t = boot.templates.find(t => t.name === e.target.value); if (t) action(() => applyTemplate(t)); }}><option value="">Select saved rules</option>{boot?.templates.map(t => <option key={t.name}>{t.name}</option>)}</select></label><label>Template name<input value={templateName} maxLength={80} onChange={e => { setTemplateName(e.target.value); }}/></label><button disabled={busy || !mappingConfirmed} onClick={() => action(async () => { const templates = await invoke('saveTemplate', { name: templateName, config, sources: sources.map(s => ({ sheet: s.sheet })) }); setBoot({ ...boot, templates }); setNamedTemplate(templateName); setNotice('Template saved for this project or space.'); })}>Save template</button></div>
       <div className="card" aria-label="Column mapping suggestions"><h3>Column mapping suggestions</h3><p>{mappingConfirmed ? 'Column mapping confirmed. Selecting a saved template confirms its previously saved mapping.' : 'Proposals only: review columns and sample values, then confirm. Low-confidence proposals are left blank for a manual choice.'}</p>{!mappingConfirmed && <ul>{mappingAdvice.map((a, i) => <li key={i}>Table {letter(a.table)} · {a.target} → {a.source} · <b>{a.confidence}</b> · {a.reason}</li>)}</ul>}<button disabled={busy || mappingConfirmed || config.keys.some(keys => keys.some(key => !key)) || config.fields.some(f => f.type !== 'ignore' && f.columns.some(column => !column))} onClick={() => { setMappingConfirmed(true); setNotice('Column mapping confirmed. You can now save these rules or run reconciliation.'); }}>Confirm column mapping</button></div>
       <label className="base-picker">Base table<select aria-label="Base table" value={config.baseIndex} onChange={e => changeConfig({ ...config, baseIndex: Number(e.target.value), acceptedPairs: [] })}>{files.map((f, i) => <option key={i} value={i}>{letter(i)} · {f.name}</option>)}</select></label>
