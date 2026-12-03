@@ -30,8 +30,8 @@ export function mappingSuggestions(files, baseIndex = 0) {
     if (values.filter(v => configuredDate(v, 'YYYY-MM-DD,YYYY/MM/DD,YYYY年MM月DD日,MM/DD/YYYY') !== null).length / values.length >= 0.8) return 'date';
     return 'text';
   };
-  function propose(header, type, table, target) {
-    if (table === baseIndex) { advice.push({ table, target, source: header, confidence: 'High', score: 100, reason: 'Reference column; confirm its role' }); return header; }
+  function propose(header, type, table, target, fieldId = null) {
+    if (table === baseIndex) { advice.push({ table, target, fieldId, source: header, confidence: 'High', score: 100, reason: 'Reference column; confirm its role' }); return header; }
     const candidates = files[table].headers.map(source => {
       const a = columnName(header), b = columnName(source), kind = semantic(header);
       const nameScore = a === b ? 80 : Object.hasOwn(SYNONYMS, kind) && kind === semantic(source) ? 65 : editDistance(a, b) <= 2 ? 55 : a.includes(b) || b.includes(a) ? 45 : 0;
@@ -41,7 +41,7 @@ export function mappingSuggestions(files, baseIndex = 0) {
     }).sort((a, b) => b.score - a.score);
     const best = candidates[0], ambiguous = candidates[1] && best.score - candidates[1].score < 10;
     const confidence = ambiguous || best.score < 60 ? 'Low' : best.score >= 85 ? 'High' : 'Medium';
-    advice.push({ table, target, ...best, confidence, ...(ambiguous ? { reason: 'Several columns have similar evidence; choose manually' } : {}) });
+    advice.push({ table, target, fieldId, ...best, confidence, ...(ambiguous ? { reason: 'Several columns have similar evidence; choose manually' } : {}) });
     return confidence === 'Low' ? '' : best.source;
   }
   const key = proposed.keys[baseIndex][0];
@@ -49,7 +49,7 @@ export function mappingSuggestions(files, baseIndex = 0) {
   proposed.fields = proposed.fields.map(field => {
     const header = field.columns[baseIndex], kind = semantic(header);
     const type = kind === 'amount' ? 'number' : kind === 'date' ? 'date' : sampleType(samples(files[baseIndex], header));
-    return { ...field, type, columns: files.map((_, t) => propose(header, type, t, field.name)) };
+    return { ...field, type, columns: files.map((_, t) => propose(header, type, t, field.name, field.id)) };
   });
   return { proposed, advice };
 }

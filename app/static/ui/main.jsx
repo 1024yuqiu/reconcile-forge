@@ -22,6 +22,22 @@ function download(bytes, name) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function MappingTable({ files, config, advice, onKeyChange, onFieldChange }) {
+  const rows = [{ id: null, name: 'Key' }, ...config.fields.filter(field => field.type !== 'ignore')];
+  return <div className="table-scroll" aria-label="Column mapping suggestions"><table>
+    <thead><tr><th scope="col">Mapping</th>{files.map((file, t) => <th scope="col" key={t}>{file.name}</th>)}</tr></thead>
+    <tbody>{rows.map(field => <tr key={field.id ?? 'key'}><th scope="row">{field.name}</th>{files.map((file, t) => {
+      const columns = field.id ? [field.columns[t]] : config.keys[t];
+      const proposal = advice.find(a => a.table === t && a.fieldId === field.id);
+      const missing = !columns.length || columns.some(column => !file.headers.includes(column));
+      return <td key={t}>{missing && columns.length <= 1 ? <>
+        <select aria-label={`Choose ${field.name} for table ${letter(t)}`} value="" onChange={e => field.id ? onFieldChange(field, t, e.target.value) : onKeyChange(t, e.target.value)}>
+          <option value="">Select column</option>{file.headers.map(header => <option key={header}>{header}</option>)}
+        </select>{proposal?.confidence === 'Low' && <span className="badge mismatch" title={proposal.reason}>Low</span>}
+      </> : <>{columns.join(' + ')} {columns.length === 1 && proposal?.source === columns[0] && proposal.confidence !== 'Low' && <small title={proposal.reason}>{proposal.confidence}</small>}</>}</td>;
+    })}</tr>)}</tbody>
+  </table></div>;
+}
 function App() {
   const [boot, setBoot] = useState(null), [sources, setSources] = useState([{ id: '' }, { id: '' }]), [files, setFiles] = useState([null, null]);
   const [config, setConfig] = useState(null), [result, setResult] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -73,7 +89,8 @@ function App() {
       setOptionsReset(false); setMappingConfirmed(false);
       if (plan.mode === 'session' && loaded) {
         // Put back the mapping, the two option checkboxes and the confirmed state, so Run works right after a refresh.
-        const back = restoreSession(previous, loaded, initialConfig(loaded));
+        const existing = { keyRules: { leadingZeros: false }, aggregate: loaded.map(() => false) };
+        const back = restoreSession(previous, loaded, existing);
         if (back.config) { setNamedTemplate(recordedTemplateName(previous?.namedTemplate)); setConfig(back.config); setMappingConfirmed(back.mappingConfirmed); setOptionsReset(back.optionsReset); setDetectedOptions(null); }
         // Mapping confirmed and nothing changed since: show the result again without a click. Computed only, nothing is saved.
         if (shouldAutoRun(plan, back, loaded)) {
@@ -113,13 +130,14 @@ function App() {
     const data = await invoke('bootstrap'); setBoot(data); snapshot.current = attachmentSnapshot(data.attachments);
     await startFrom(planStart(data.attachments, null), null);
   }); }
-  function changeSource(i, value) { setSources(s => s.map((v, j) => i === j ? value : v)); setFiles(f => f.map((v, j) => i === j ? null : v)); invalidate(); }
+  function changeSource(i, value) { setSources(s => s.map((v, j) => i === j ? value : v)); setFiles(f => f.map((v, j) => i === j ? null : v)); setConfig(null); setMappingConfirmed(false); invalidate(); }
   function changeConfig(next) { setConfig(next); setMappingConfirmed(false); setDetectedOptions(null); invalidate(); }
   function updateField(id, patch) { changeConfig({ ...config, fields: config.fields.map(f => f.id === id ? { ...f, ...patch } : f) }); }
-  async function run(nextConfig = config) {
-    if (!files.every(f => f?.rows.length) || !config) throw new Error('Reload the sources before running.');
-    if (!mappingConfirmed) throw new Error('Review and confirm column mapping before running. Low-confidence columns need a manual choice.');
+  async function run(nextConfig = config, confirmMapping = false) {
+    if (!mappingReady) throw new Error('Load the sources and map all active columns before running.');
+    if (!mappingConfirmed && !confirmMapping) throw new Error('Confirm the column mapping before running.');
     const output = await workerTask({ operation: 'run', files, config: nextConfig });
+    setMappingConfirmed(true);
     if (sources.every(s => !s.local)) {
       const compact = compactResult(output);
       const saved = await invoke('saveRun', { sources, config: nextConfig, templateName: recordedTemplateName(namedTemplate), note: runNote, result: compact });
@@ -148,6 +166,10 @@ function App() {
   }
   const filtered = result?.results.filter(r => (filter === 'all' || r.status === filter) && (!hideReviewed || !r.review) && (!statementView || r.pairs.some(p => ['only-a', 'only-b'].includes(p.status))) && JSON.stringify(r).toLowerCase().includes(search.toLowerCase())) || [];
   const savedIds = new Set(result?.results.filter(r => r.signature).map(r => r.id));
+  const mappingReady = config && files.every((file, t) => file?.rows.length
+    && config.keys[t]?.length && config.keys[t].length === config.keys[0].length
+    && config.keys[t].every(key => file.headers.includes(key))
+    && config.fields.every(field => field.type === 'ignore' || file.headers.includes(field.columns[t])));
   return <main>
     <header className="topbar"><div className="brand"><img src="./icon.svg" alt=""/><strong>Reconcile</strong><span>for Jira & Confluence</span></div><span className="environment">{isMock ? `LOCAL PREVIEW · SYNTHETIC DATA · v${version}` : `ATLASSIAN FORGE · v${version}`}</span></header>
     <div className="heading"><div><p className="eyebrow">{boot ? `${boot.scope.kind === 'confluence' ? 'CONFLUENCE PAGE' : 'JIRA ISSUE'} / ${boot.scope.id}` : 'Reconcile / Loading'}</p><h1>Your exports. One clear answer.</h1><p>Match records, investigate differences and turn exceptions into action.</p></div><span className="privacy">No external data egress</span></div>
@@ -171,7 +193,9 @@ function App() {
     {files.every(Boolean) && config && <section className="card mapping"><fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><h2><span className="step">2</span> Map columns & set rules</h2>
       {detectedOptions && <div className="rules detected-options">{detectedOptions.leadingZeros && config.keyRules.leadingZeros && <button type="button" onClick={() => { setConfig({ ...config, keyRules: { ...config.keyRules, leadingZeros: false } }); setDetectedOptions({ ...detectedOptions, leadingZeros: false }); setMappingConfirmed(false); invalidate(); }}>Leading zeros ignored to match more keys ×</button>}{detectedOptions.aggregate.map((detected, t) => detected && config.aggregate[t] && <button type="button" key={t} onClick={() => { setConfig({ ...config, aggregate: config.aggregate.map((value, i) => i === t ? false : value) }); setMappingConfirmed(false); invalidate(); }}>{files[t].name}: repeated keys sum to matching amounts ×</button>)}</div>}
       <div className="template"><label>Project / space template<select aria-label="Saved template" disabled={busy} value="" onChange={e => { const t = boot.templates.find(t => t.name === e.target.value); if (t) action(() => applyTemplate(t)); }}><option value="">Select saved rules</option>{boot?.templates.map(t => <option key={t.name}>{t.name}</option>)}</select></label><label>Template name<input value={templateName} maxLength={80} onChange={e => { setTemplateName(e.target.value); }}/></label><button disabled={busy || !mappingConfirmed} onClick={() => action(async () => { const templates = await invoke('saveTemplate', { name: templateName, config, sources: sources.map(s => ({ sheet: s.sheet })) }); setBoot({ ...boot, templates }); setNamedTemplate(templateName); setNotice('Template saved for this project or space.'); })}>Save template</button></div>
-      <div className="card" aria-label="Column mapping suggestions"><h3>Column mapping suggestions</h3><p>{mappingConfirmed ? 'Column mapping confirmed. Selecting a saved template confirms its previously saved mapping.' : 'Proposals only: review columns and sample values, then confirm. Low-confidence proposals are left blank for a manual choice.'}</p>{!mappingConfirmed && <ul>{mappingAdvice.map((a, i) => <li key={i}>Table {letter(a.table)} · {a.target} → {a.source} · <b>{a.confidence}</b> · {a.reason}</li>)}</ul>}<button disabled={busy || mappingConfirmed || config.keys.some(keys => keys.some(key => !key)) || config.fields.some(f => f.type !== 'ignore' && f.columns.some(column => !column))} onClick={() => { setMappingConfirmed(true); setNotice('Column mapping confirmed. You can now save these rules or run reconciliation.'); }}>Confirm column mapping</button></div>
+      <MappingTable files={files} config={config} advice={mappingConfirmed ? [] : mappingAdvice}
+        onKeyChange={(t, column) => changeConfig({ ...config, keys: config.keys.map((keys, i) => i === t ? [column] : keys), acceptedPairs: [] })}
+        onFieldChange={(field, t, column) => updateField(field.id, { columns: field.columns.map((name, i) => i === t ? column : name) })}/>
       <label className="base-picker">Base table<select aria-label="Base table" value={config.baseIndex} onChange={e => changeConfig({ ...config, baseIndex: Number(e.target.value), acceptedPairs: [] })}>{files.map((f, i) => <option key={i} value={i}>{letter(i)} · {f.name}</option>)}</select></label>
       <div className="mapping-grid">{files.map((f, i) => <div key={i}><h3>Table {letter(i)} mapping</h3><label>Key columns <small>Ctrl / ⌘ to select a composite key</small><select multiple aria-label={`Key columns ${letter(i)}`} value={config.keys[i] || []} onChange={e => changeConfig({ ...config, keys: config.keys.map((k, j) => j === i ? Array.from(e.target.selectedOptions, o => o.value) : k), acceptedPairs: [] })}>{f.headers.map(h => <option key={h}>{h}</option>)}</select></label><label className="check"><input type="checkbox" aria-label={`Aggregate ${letter(i)}`} checked={Boolean(config.aggregate[i])} onChange={e => changeConfig({ ...config, aggregate: config.aggregate.map((v, j) => j === i ? e.target.checked : v) })}/>Sum numeric fields by key; retain component rows</label></div>)}</div>
       <div className="rules">{[['trim', 'Trim keys'], ['caseFold', 'Ignore key case'], ['fullWidth', 'Normalize full-width keys'], ['leadingZeros', 'Ignore leading zeros in keys']].map(([key, title]) => <label className="check" key={key}><input type="checkbox" checked={Boolean(config.keyRules[key])} onChange={e => changeConfig({ ...config, keyRules: { ...config.keyRules, [key]: e.target.checked } })}/>{title}</label>)}</div>
@@ -183,7 +207,7 @@ function App() {
         {f.type === 'text' && <div className="rules">{[['trim', 'Trim'], ['caseFold', 'Ignore case'], ['fullWidth', 'Normalize full-width'], ['ignorePunctuation', 'Ignore punctuation']].map(([key, title]) => <label className="check" key={key}><input type="checkbox" checked={Boolean(f[key])} onChange={e => updateField(f.id, { [key]: e.target.checked })}/>{title}</label>)}</div>}
       </div>)}<button disabled={config.fields.length >= 50} onClick={() => changeConfig({ ...config, fields: [...config.fields, { id: crypto.randomUUID(), name: 'New field', type: 'exact', columns: files.map(() => '') }] })}>Add field rule</button></div>
       <label>Run annotation<textarea disabled={busy} maxLength={500} value={runNote} onChange={e => setRunNote(e.target.value)} placeholder="Optional evidence or review context"/></label>{result?.id && <><button disabled={busy} onClick={() => action(async () => { const summary = await invoke('annotateRun', { runId: result.id, note: runNote }); setResult(r => ({ ...r, auditSummary: summary })); setAudit(null); setNotice('Annotation saved to this run. Existing reports keep their generated snapshot.'); })}>Save run annotation</button><p className="hint">Save changes to this run after completion. Existing Confluence reports keep their generated snapshot.</p></>}
-      <div className="run-bar"><p>Duplicates need review unless aggregation is enabled. Numeric fields are summed; conflicting text/date fields stay flagged.</p><button className="primary" disabled={busy || !mappingConfirmed || files.some(f => !f?.rows.length)} onClick={() => action(() => run())}>{busy ? 'Working…' : 'Run reconciliation'}</button></div></fieldset></section>}
+      <div className="run-bar">{!mappingReady && <p>Choose all missing columns before confirming the mapping.</p>}<button className="primary" disabled={busy || !mappingReady} onClick={() => action(() => run(config, true))}>{mappingConfirmed ? 'Run reconciliation' : 'Confirm mapping & run'}</button></div></fieldset></section>}
     {result && <section className="results"><div className="section-title"><div><p className="eyebrow">RECONCILIATION COMPLETE</p><h2>Every difference, accounted for.</h2><p>{result.inputRows.map((n, t) => `${n.toLocaleString()} rows in ${letter(t)}`).join(' · ')} · Counts below are unique keys</p></div><div><label className="check"><input type="checkbox" checked={originalLayout} onChange={e => setOriginalLayout(e.target.checked)}/>Include original table layouts</label><button disabled={busy} onClick={() => action(async () => download(await workerTask({ operation: 'export', run: result, files, options: { originalLayout } }), 'reconciliation.xlsx'))}>Export XLSX ↓</button></div></div>
       <div className="pass-strip">{PASSES.map((p, i) => <span key={p}>{i + 1}. {p}</span>)}</div>
       <div className="metrics">{STATUSES.map(s => <button key={s} className={`metric ${s} ${filter === s ? 'selected' : ''}`} onClick={() => { setFilter(s); setPage(0); }}><span>{labels[s]}</span><strong>{result.summary[s]}</strong></button>)}</div>
