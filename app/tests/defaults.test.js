@@ -50,5 +50,5 @@ test('Task is the default issue type; without Task the default stays empty', () 
 });
 
 test('exception text names the sequence number and the key', () => {
-  assert.equal(exceptionText({ id: '0', label: 'close-501' }), 'Exception #0 (key close-501)');
+  assert.equal(exceptionText({ id: '0', label: 'close-501' }), 'Exception #1 (key close-501)');
 });

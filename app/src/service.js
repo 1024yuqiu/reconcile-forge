@@ -93,7 +93,7 @@ export function createService({ store, jira, confluence, loadAttachment, uuid, d
     await store.set(`run:${record.id}`, record);
     const historyKey = `history:${s.kind}:${s.id}`;
     const history = await store.get(historyKey) || [];
-    await store.set(historyKey, [{ id: record.id, when: record.when, who: record.who, templateVersion: record.templateVersion, files: record.files, summary: record.summary }, ...history].slice(0, 20));
+    await store.set(historyKey, [{ id: record.id, when: record.when, who: record.who, templateVersion: record.templateVersion, files: record.files, baseIndex: record.baseIndex, summary: record.summary }, ...history].slice(0, 20));
     for (const old of history.slice(19)) await store.delete(`run:${old.id}`);
     let resolution;
     try { resolution = await reconcileLinked(s, record, serverVerified ? result : null); }

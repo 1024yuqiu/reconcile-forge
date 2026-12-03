@@ -35,8 +35,9 @@ export function defaultIssueType(types) {
   return task ? String(task.id) : '';
 }
 
-// Readable names for exceptions in audit cards and Rovo text: ids are zero-based positions in the run's result list.
-export const exceptionText = ({ id, label }) => `Exception #${id} (key ${label})`;
+// Storage uses zero-based result positions. Every display uses the same one-based number.
+export const exceptionNumber = id => Number(id) + 1;
+export const exceptionText = ({ id, label }) => `Exception #${exceptionNumber(id)} (key ${label})`;
 
 // Attachment list identity: file name + id, order independent. Used to decide whether a saved session still matches the issue.
 export const attachmentSignature = list => (Array.isArray(list) ? list : []).map(a => `${String(a?.id)}\u0000${String(a?.name ?? '')}`).sort().join('\u0001');
@@ -66,11 +67,11 @@ export function planStart(attachments, previous) {
 
 export const ATTACHMENTS_CHANGED = 'Attachments changed since your last session, so sources were re-checked.';
 
-// Readable list of exceptions for confirmations: one exception in full, several as "N exceptions: #0 (key a), #2 (key b) …".
+// Readable list of exceptions for confirmations.
 export function exceptionListText(items, max = 3) {
   const list = Array.isArray(items) ? items : [];
   if (list.length === 1) return exceptionText(list[0]);
-  const shown = list.slice(0, max).map(e => `#${e.id} (key ${e.label})`).join(', ');
+  const shown = list.slice(0, max).map(e => `#${exceptionNumber(e.id)} (key ${e.label})`).join(', ');
   return `${list.length} exceptions: ${shown}${list.length > max ? ' …' : ''}`;
 }
 
@@ -93,10 +94,10 @@ export function issueResultText(created, reused, separator = '. ') {
   return parts.length ? parts.join(separator) : 'No issue was created or reused';
 }
 
-// Audit card line for an issue-confirmation event. Older records only have selectedIds (no selected/key): they read "Exception IDs: #0".
+// Older confirmation events only have selectedIds (no selected/key).
 export function auditSelectionText(event) {
   const ids = Array.isArray(event?.selectedIds) ? event.selectedIds : [];
-  const list = Array.isArray(event?.selected) ? event.selected.map(e => exceptionText({ id: e.id, label: e.key })).join('; ') : `Exception IDs: ${ids.map(id => `#${id}`).join(', ')}`;
+  const list = Array.isArray(event?.selected) ? event.selected.map(e => exceptionText({ id: e.id, label: e.key })).join('; ') : `Exception IDs: ${ids.map(id => `#${exceptionNumber(id)}`).join(', ')}`;
   return `Selected exceptions: ${ids.length} · ${list} · Confirmed: ${String(event.confirmed)} · Grouped: ${String(event.grouped)} · Project: ${event.project} · Type: ${event.issueType}`;
 }
 

@@ -115,7 +115,7 @@ for (const grouped of [true, false]) test(`template reload reuses unchanged ${gr
   assert.deepEqual((await f.service.createIssues(f.context, { ...request, runId: first.id })).created, ['T-2']);
   const next = await workerSave(f, await reload(f));
   const response = await f.service.createIssues(f.context, { ...request, runId: next.id });
-  assert.deepEqual(response, { created: [], reused: ['T-2'], nextOffset: 1, savedExceptions: 1, totalExceptions: 1, selectedExceptions: [{ id: '0', key: '1', text: 'Exception #0 (key 1)' }] });
+  assert.deepEqual(response, { created: [], reused: ['T-2'], nextOffset: 1, savedExceptions: 1, totalExceptions: 1, selectedExceptions: [{ id: '0', key: '1', text: 'Exception #1 (key 1)' }] });
   assert.equal(f.created.length, 1);
 });
 for (const change of ['amount', 'row', 'rule']) test(`template reload rejects old issue and review when ${change} evidence changes`, async () => {
@@ -243,7 +243,7 @@ test('audit and result name each selected exception by sequence number and key; 
   assert.equal(row.id, '0');
   assert.equal(row.label, '1');
   const response = await f.service.createIssues(f.context, { runId: run.id, project: 'T', issueType: '10001', selectedIds: [row.id], grouped: true, confirmed: true });
-  assert.deepEqual(response.selectedExceptions, [{ id: '0', key: row.label, text: `Exception #0 (key ${row.label})` }]);
+  assert.deepEqual(response.selectedExceptions, [{ id: '0', key: row.label, text: `Exception #1 (key ${row.label})` }]);
   const event = (await f.service.auditRun(f.context, { runId: run.id })).events.find(e => e.event === 'issue-confirmation');
   assert.deepEqual(event.selectedIds, ['0']);
   assert.deepEqual(event.selected, [{ id: '0', key: row.label }]);
@@ -258,5 +258,5 @@ test('exception ID is the position in the full result list, so a later exception
   assert.notEqual(target.status, 'matched');
   assert.equal(target.id, String(run.results.indexOf(target)));
   const response = await f.service.createIssues(f.context, { runId: run.id, project: 'T', issueType: '10001', selectedIds: [target.id], grouped: true, confirmed: true });
-  assert.equal(response.selectedExceptions[0].text, `Exception #${target.id} (key close-501)`);
+  assert.equal(response.selectedExceptions[0].text, `Exception #${Number(target.id) + 1} (key close-501)`);
 });

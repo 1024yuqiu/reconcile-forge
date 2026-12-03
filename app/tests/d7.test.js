@@ -64,16 +64,16 @@ test('fewer than two attachments leave two empty cards and no manual hint', () =
 const types = [{ id: '10001', name: 'Story' }, { id: '10003', name: 'Task' }];
 const ex = (id, label) => ({ id, label });
 test('single grouped exception uses the exact confirmation sentence', () => {
-  assert.equal(confirmCreateText({ items: [ex(2, '3')], grouped: true, project: 'KAN', types, issueType: '10003', parent: '' }), 'Create one grouped issue for Exception #2 (key 3) in KAN, type Task (10003)?');
+  assert.equal(confirmCreateText({ items: [ex(2, '3')], grouped: true, project: 'KAN', types, issueType: '10003', parent: '' }), 'Create one grouped issue for Exception #3 (key 3) in KAN, type Task (10003)?');
 });
 test('several exceptions are listed with #id (key) and long lists are shortened', () => {
-  assert.equal(exceptionListText([ex(0, 'a'), ex(2, 'b')]), '2 exceptions: #0 (key a), #2 (key b)');
-  assert.equal(exceptionListText([ex(0, 'a'), ex(1, 'b'), ex(2, 'c'), ex(3, 'd')]), '4 exceptions: #0 (key a), #1 (key b), #2 (key c) …');
-  assert.equal(confirmCreateText({ items: [ex(0, 'a'), ex(2, 'b')], grouped: true, project: 'KAN', types, issueType: '10003' }), 'Create one grouped issue for 2 exceptions: #0 (key a), #2 (key b) in KAN, type Task (10003)?');
+  assert.equal(exceptionListText([ex(0, 'a'), ex(2, 'b')]), '2 exceptions: #1 (key a), #3 (key b)');
+  assert.equal(exceptionListText([ex(0, 'a'), ex(1, 'b'), ex(2, 'c'), ex(3, 'd')]), '4 exceptions: #1 (key a), #2 (key b), #3 (key c) …');
+  assert.equal(confirmCreateText({ items: [ex(0, 'a'), ex(2, 'b')], grouped: true, project: 'KAN', types, issueType: '10003' }), 'Create one grouped issue for 2 exceptions: #1 (key a), #3 (key b) in KAN, type Task (10003)?');
 });
 test('ungrouped creation, parent and unknown type names', () => {
-  assert.equal(confirmCreateText({ items: [ex(0, 'a'), ex(1, 'b')], grouped: false, project: 'KAN', types, issueType: '10001', parent: 'KAN-1' }), 'Create 2 separate issues for 2 exceptions: #0 (key a), #1 (key b) in KAN, type Story (10001), parent KAN-1?');
-  assert.equal(confirmCreateText({ items: [ex(0, 'a')], grouped: false, project: 'KAN', types: [], issueType: '10009' }), 'Create one issue for Exception #0 (key a) in KAN, type 10009?');
+  assert.equal(confirmCreateText({ items: [ex(0, 'a'), ex(1, 'b')], grouped: false, project: 'KAN', types, issueType: '10001', parent: 'KAN-1' }), 'Create 2 separate issues for 2 exceptions: #1 (key a), #2 (key b) in KAN, type Story (10001), parent KAN-1?');
+  assert.equal(confirmCreateText({ items: [ex(0, 'a')], grouped: false, project: 'KAN', types: [], issueType: '10009' }), 'Create one issue for Exception #1 (key a) in KAN, type 10009?');
   assert.equal(issueTypeText(types, 10003), 'Task (10003)');
 });
 
@@ -86,9 +86,9 @@ test('creation results read Created Issue / Reused Issue and never "Created: non
 });
 
 // 8. Old audit records.
-test('an audit record with only selectedIds renders "Exception IDs: #0"', () => {
+test('an audit record with only selectedIds renders "Exception IDs: #1"', () => {
   const old = { event: 'issue-confirmation', selectedIds: [0], confirmed: true, grouped: true, project: 'KAN', issueType: '10003', created: ['KAN-9'], reused: [] };
-  assert.equal(auditSelectionText(old), 'Selected exceptions: 1 · Exception IDs: #0 · Confirmed: true · Grouped: true · Project: KAN · Type: 10003');
-  assert.match(auditSelectionText({ ...old, selectedIds: [0, 3] }), /Exception IDs: #0, #3/);
-  assert.match(auditSelectionText({ ...old, selected: [{ id: 0, key: 'close-501' }] }), /Exception #0 \(key close-501\)/);
+  assert.equal(auditSelectionText(old), 'Selected exceptions: 1 · Exception IDs: #1 · Confirmed: true · Grouped: true · Project: KAN · Type: 10003');
+  assert.match(auditSelectionText({ ...old, selectedIds: [0, 3] }), /Exception IDs: #1, #4/);
+  assert.match(auditSelectionText({ ...old, selected: [{ id: 0, key: 'close-501' }] }), /Exception #1 \(key close-501\)/);
 });

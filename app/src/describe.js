@@ -6,12 +6,37 @@ import { exceptionText } from './defaults.js';
 const MAX_TEXT = 24000;
 // Shown where a template name would be when the run did not come from a template the user saved or loaded.
 export const UNSAVED_TEMPLATE = '(unsaved)';
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const letter = i => String.fromCharCode(65 + i);
 const parse = value => { if (typeof value !== 'string') return Array.isArray(value) ? value : []; try { const v = JSON.parse(value); return Array.isArray(v) ? v : []; } catch { return null; } };
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const money = v => isNum(v) ? v.toFixed(2) : v === null || v === undefined || v === '' ? '(empty)' : String(v);
 const shown = v => (v === null || v === undefined || v === '' ? '(empty)' : String(v));
+
+export function categoryLabels(base = 'reference file') {
+  return { matched: 'Matched', mismatch: 'Value mismatch', 'only-a': `Only in ${base}`, 'only-b': `Missing from ${base}`, duplicate: 'Duplicate keys' };
+}
+
+export function resultSummaryText(run) {
+  const base = run.tableNames[run.baseIndex], counts = run.summary;
+  const summary = [`${counts.matched} matched`, plural(counts.mismatch, 'value mismatch', 'value mismatches'),
+    `${counts['only-a']} only in ${base}`, `${counts['only-b']} missing from ${base}`, plural(counts.duplicate, 'duplicate key')].join(', ');
+  const balances = run.statements.map(statement => `${base} vs ${statement.name}: ${statement.balances ? 'amounts balance after missing items' : `amount residual ${money(statement.residual)}`}`);
+  const difference = run.results.find(row => row.diffs.some(diff => diff.type === 'number'))?.diffs.find(diff => diff.type === 'number');
+  const example = difference ? `${difference.field} in ${run.tableNames[difference.table]}: ${money(difference.a)} → ${money(difference.b)}` : '';
+  return [summary, ...balances, example].filter(Boolean).join('. ') + '.';
+}
+
+export function sourceRowText(component, keys, fields, table) {
+  const columns = new Set([...keys, ...fields.filter(field => field.type !== 'ignore').map(field => field.columns[table]), ...Object.keys(component.raw)]);
+  const values = [...columns].map(column => {
+    const field = fields.find(f => f.columns[table] === column && f.type === 'number');
+    const cents = field ? component.values?.[field.id] : null;
+    const value = component.raw[column];
+    return Number.isFinite(cents) ? money(cents / 100) : value instanceof Date ? value.toISOString().slice(0, 10) : shown(value);
+  });
+  return [`Row ${component.row}`, ...values].join(' · ');
+}
 
 // Per-table amounts (currency units) for the first number fields, kept on saved exceptions so issue descriptions can show them.
 // One normaliser for every path. Rovo/server runs carry full entries ({ values }); the panel sends compact entries
@@ -34,7 +59,7 @@ export function amountsOf(r, config) {
 const countList = counts => Array.isArray(counts) ? counts : counts && typeof counts === 'object' ? [counts.a, counts.b].filter(v => v !== undefined) : [];
 
 export function categoryText(row, files = []) {
-  const counts = countList(row.counts), name = i => letter(i);
+  const counts = countList(row.counts), name = i => files[i] || letter(i);
   const missing = counts.map((c, i) => c === 0 ? name(i) : null).filter(Boolean);
   const dup = counts.map((c, i) => c > 1 ? name(i) : null).filter(Boolean);
   const diffs = parse(row.diffs) || [];

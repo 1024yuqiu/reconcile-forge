@@ -49,7 +49,7 @@ test('single issue description is readable: run, template, sources, category, co
   const missing = texts.find(t => t.includes('(key 1)')), mismatch = texts.find(t => t.includes('(key 2)'));
   assert.match(missing, /Reconciliation run run-1/); assert.match(missing, /Template: Monthly close/);
   assert.match(missing, /Source A: ledger\.csv/); assert.match(missing, /Source B: bank\.xlsx/); assert.match(missing, /Source C: invoices\.csv/);
-  assert.match(missing, /Category: missing in B/); assert.match(missing, /Rows: A 1 · B 0 · C 1/);
+  assert.match(missing, /Category: missing in bank\.xlsx/); assert.match(missing, /Rows: A 1 · B 0 · C 1/);
   assert.match(missing, /Amount: A 100\.00 · B none · C 100\.00/i);
   assert.match(mismatch, /Category: amount mismatch/i); assert.match(mismatch, /Amount: 50\.00 → 55\.50 \(A vs B\)/i);
   assert.match(mismatch, /Amount: A 50\.00 · B 55\.50 · C 50\.00/i);
@@ -67,7 +67,7 @@ test('grouped issue description lists every exception in its own section with co
   const t = readable(created[0].fields.description);
   assert.match(t, /2 exceptions \(grouped in this issue\)/);
   assert.equal((t.match(/Exception #/g) || []).length, 2);
-  assert.match(t, /Category: missing in B/); assert.match(t, /Category: amount mismatch/);
+  assert.match(t, /Category: missing in bank\.xlsx/); assert.match(t, /Category: amount mismatch/);
   assert.match(created[0].fields.summary, /2 exceptions/);
   // one exception grouped: singular
   created.length = 0;

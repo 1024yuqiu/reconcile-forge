@@ -4,7 +4,7 @@ import { kvs } from '@forge/kvs';
 import { randomUUID, createHash } from 'node:crypto';
 import { createService } from './service.js';
 import { readBytes } from './files.js';
-import { exceptionText } from './defaults.js';
+import { exceptionNumber, exceptionText } from './defaults.js';
 
 async function json(response) {
   if (!response.ok) throw new Error(`Atlassian request failed (${response.status}). Check permissions, project fields and retry.`);
@@ -101,15 +101,18 @@ function rovoContext(payload, context) {
 }
 export async function rovoExplain(payload, context) {
   const run = await service.savedRun(rovoContext(payload, context), payload.runId);
-  return { runId: run.id, summary: run.summary, examples: run.exceptions.slice(0, 10).map(e => ({ ...e, exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception IDs are zero-based sequence numbers in the run; refer to each exception as shown in its exception field.' };
+  return { runId: run.id, summary: run.summary, examples: run.exceptions.slice(0, 10).map(e => ({ ...e, id: String(exceptionNumber(e.id)), exception: exceptionText(e) })), note: 'Observed differences only; causes require human investigation. Exception numbers start at 1. Use the numbers shown when selecting exceptions.' };
 }
 export const rovoCreate = (payload, context) => {
   if (String(payload.confirmed).toLowerCase() !== 'true' || !payload.exceptionIds) throw new Error('Explicit confirmation and selected exception IDs are required.');
   if (payload.grouped !== undefined && !['true', 'false'].includes(String(payload.grouped).toLowerCase())) throw new Error('Grouped mode must be true or false.');
   const grouped = String(payload.grouped ?? 'true').toLowerCase() === 'true';
-  return service.createIssues(rovoContext(payload, context), { ...payload, grouped, selectedIds: payload.exceptionIds.split(',').map(v => v.trim()), confirmed: true }).then(response => {
+  const numbers = String(payload.exceptionIds).split(',').map(v => v.trim().replace(/^#/, ''));
+  if (numbers.some(n => !/^[1-9]\d*$/.test(n) || !Number.isSafeInteger(Number(n)))) throw new Error('Use the displayed exception numbers, starting at 1.');
+  const selectedIds = numbers.map(n => String(Number(n) - 1));
+  return service.createIssues(rovoContext(payload, context), { ...payload, grouped, selectedIds, confirmed: true }).then(response => {
     const mode = grouped ? 'Grouped' : 'Individual', exceptions = response.selectedExceptions.map(e => e.text);
     const message = [`Mode: ${mode}`, `Exceptions: ${exceptions.join('; ')}`, ...response.created.map(key => `Created Issue: ${key}`), ...response.reused.map(key => `Reused Issue: ${key}`)].join('. ');
-    return { ...response, mode, exceptions, message };
+    return { ...response, selectedExceptions: response.selectedExceptions.map(e => ({ ...e, id: String(exceptionNumber(e.id)) })), mode, exceptions, message };
   });
 };
