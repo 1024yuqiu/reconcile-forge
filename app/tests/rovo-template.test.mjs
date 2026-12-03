@@ -61,3 +61,13 @@ test('Rovo reuses pre-upgrade template IDs only while attached to the source iss
   await assert.rejects(rovoRun({ ...request, issueKey: 'CLOSE-2' }, {}), /no longer attached.*Re-save/i);
   assert.deepEqual(downloads, ['10', '20']);
 });
+
+test('Rovo directly reports that JQL templates are unsupported, including with override IDs', async () => {
+  const config = { keys: [['Order ID'], ['Issue key']], fields: [], keyRules: DEFAULT_RULES };
+  state.set('templates:project:CLOSE', [{ name: 'JQL comparison', config, sources: [{ name: 'ledger.csv' }, { kind: 'jql' }] }]);
+  downloads.length = 0;
+  const request = { issueKey: 'CLOSE-1', template: 'JQL comparison' };
+  await assert.rejects(rovoRun(request, {}), /JQL sources.*not supported in Rovo/i);
+  await assert.rejects(rovoRun({ ...request, attachmentIds: '10,20' }, {}), /JQL sources.*not supported in Rovo/i);
+  assert.deepEqual(downloads, []);
+});

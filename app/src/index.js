@@ -93,13 +93,16 @@ export async function rovoRun(payload, context) {
   const data = await service.bootstrap(ctx);
   const template = data.templates.find(t => t.name === payload.template);
   if (!template) throw new Error('Saved template not found in this project.');
+  if (template.sources?.some(source => source?.kind === 'jql')) {
+    throw new Error('Templates with JQL sources are not supported in Rovo yet. Run this template from the Reconcile panel.');
+  }
   const count = template.config?.keys?.length ?? template.mappings?.length ?? 2;
   let ids;
   if (payload.attachmentIds || payload.attachmentA || payload.attachmentB) {
     ids = payload.attachmentIds ? String(payload.attachmentIds).split(',').map(id => id.trim()) : [payload.attachmentA, payload.attachmentB];
     if (ids.length !== count || ids.some(id => !/^\d+$/.test(id))) throw new Error(`Provide ${count} attachment IDs in template table order.`);
   } else {
-    if (template.sources?.length !== count || template.sources.some(source => (!source?.name && source?.id === undefined) || source.kind === 'jql')) {
+    if (template.sources?.length !== count || template.sources.some(source => !source?.name && source?.id === undefined)) {
       throw new Error('This template has no complete attachment names. Re-save it from the panel with attachments or supply attachment IDs in template order.');
     }
     ids = template.sources.map(({ name, id }) => {
